@@ -156,18 +156,36 @@ function applyWeightPreset(name) { if (name === "custom") { if (!state.customWei
 function saveCurrentCustomWeights() { cancelWeightAnimation(); state.customWeights = { ...state.weights }; state.weightPreset = "custom"; saveCustomWeights(); saveWeights(); syncWeightControls(); }
 function updateLibraryCounts() { document.querySelectorAll("[data-library]").forEach(input => { const count = input.closest(".library-option")?.querySelector("small"); if (count) count.textContent = (state.data[input.dataset.library] || []).length.toLocaleString(); }); }
 
+function initialiseLoadedData() {
+  state.weightPreset = state.customWeights && Object.keys(LIBRARIES).every(id => state.weights[id] === state.customWeights[id]) ? "custom" : (matchingWeightPreset(state.weights) || "custom");
+  updateLibraryCounts(); applyDailyTarget(state.dailyTarget); syncDirectionButtons(); syncTheme(); syncWeightControls();
+  if (!document.getElementById("export-start").value) setDefaultExportRange();
+  refreshQueue(); updateStats(); renderResults(); renderExportPreview();
+}
+async function loadSupplementData() {
+  for (const [id, file] of Object.entries(DICT_FILES)) {
+    try {
+      const response = await fetch(file);
+      if (!response.ok) continue;
+      const dictEntries = await response.json();
+      state.data[id] = mergeLibraryEntries([...(state.data[id] || []), ...dictEntries]);
+      updateLibraryCounts();
+    } catch (error) { console.warn(`Optional dictionary supplement unavailable: ${file}`, error); }
+  }
+  try { await loadPhonetics(); } catch (error) { console.warn("Optional phonetics unavailable", error); }
+  setStatus("词库已就绪");
+  refreshQueue(); updateStats(); renderResults(); renderExportPreview(); renderCard();
+}
 async function loadData() {
   try {
     await Promise.all(Object.entries(LIBRARIES).map(async ([id, lib]) => {
       const response = await fetch(lib.file); if (!response.ok) throw new Error(`${lib.file}: ${response.status}`);
-      const baseEntries = await response.json();
-      const dictResponse = await fetch(DICT_FILES[id]);
-      const dictEntries = dictResponse.ok ? await dictResponse.json() : [];
-      state.data[id] = mergeLibraryEntries([...baseEntries, ...dictEntries]);
+      state.data[id] = mergeLibraryEntries(await response.json());
     }));
-    await loadPhonetics();
-    state.weightPreset = state.customWeights && Object.keys(LIBRARIES).every(id => state.weights[id] === state.customWeights[id]) ? "custom" : (matchingWeightPreset(state.weights) || "custom"); setStatus("词库已就绪"); updateLibraryCounts(); applyDailyTarget(state.dailyTarget); syncDirectionButtons(); syncTheme(); syncWeightControls(); setDefaultExportRange(); refreshQueue(); updateStats(); renderResults(); renderExportPreview();
-  } catch (error) { setStatus("请通过 start.ps1 启动", false); document.getElementById("word").textContent = "无法读取词库"; document.getElementById("definition").textContent = "浏览器禁止直接从 file:// 读取 JSON，请运行 start.ps1 后打开 http://localhost:8765。"; show("definition"); console.error(error); }
+    initialiseLoadedData();
+    setStatus("基础词库已就绪");
+    loadSupplementData().catch(error => { console.warn("Optional dictionary data unavailable", error); setStatus("基础词库已就绪"); });
+  } catch (error) { setStatus("词库加载失败，请检查网络或稍后重试", false); document.getElementById("word").textContent = "无法读取词库"; document.getElementById("definition").textContent = "请确认通过 HTTPS 地址打开 PWA，并重新加载页面。"; show("definition"); console.error(error); }
 }
 async function loadPhonetics() {
   await Promise.all(Object.entries(PHONETIC_FILES).map(async ([id, file]) => {

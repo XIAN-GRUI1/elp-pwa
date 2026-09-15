@@ -1,4 +1,4 @@
-const CACHE_NAME = "elp-pwa-v1";
+const CACHE_NAME = "elp-pwa-v2";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -11,20 +11,8 @@ const APP_SHELL = [
   "./icon-512.png"
 ];
 
-const DATA_FILES = [
-  "./data/cet6.json",
-  "./data/postgrad.json",
-  "./data/toefl.json",
-  "./data/sat.json",
-  "./data/dict-cet6.json",
-  "./data/dict-postgrad.json",
-  "./data/dict-toefl.json",
-  "./data/dict-sat.json",
-  "./data/cet6-sentence.jsonl"
-];
-
 self.addEventListener("install", event => {
-  event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll([...APP_SHELL, ...DATA_FILES])).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", event => {
