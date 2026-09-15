@@ -1,0 +1,307 @@
+const LIBRARIES = {
+  cet6: { label: "CET6", file: "data/cet6.json" },
+  postgrad: { label: "考研", file: "data/postgrad.json" },
+  toefl: { label: "TOEFL", file: "data/toefl.json" },
+  sat: { label: "SAT", file: "data/sat.json" }
+};
+const DICT_FILES = {
+  cet6: "data/dict-cet6.json",
+  postgrad: "data/dict-postgrad.json",
+  toefl: "data/dict-toefl.json",
+  sat: "data/dict-sat.json"
+};
+const PHONETIC_FILES = {
+  cet6: "data/cet6-sentence.jsonl",
+  postgrad: "data/postgrad-sentence.jsonl",
+  toefl: "data/toefl-sentence.jsonl",
+  sat: "data/sat-sentence.jsonl"
+};
+const STORAGE_KEY = "elp-progress-v1";
+const EVENTS_KEY = "elp-events-v1";
+const TARGET_KEY = "elp-daily-target-v1";
+const DIRECTION_KEY = "elp-direction-v1";
+const THEME_KEY = "elp-theme-v1";
+const WEIGHTS_KEY = "elp-library-weights-v1";
+const CUSTOM_WEIGHTS_KEY = "elp-library-custom-weights-v1";
+const BACKUP_FORMAT = "elp-learning-data";
+const BACKUP_VERSION = 1;
+const WEIGHT_PRESETS = {
+  equal: { cet6: 25, postgrad: 25, toefl: 25, sat: 25 },
+  cet6: { cet6: 70, postgrad: 15, toefl: 10, sat: 5 },
+  postgrad: { cet6: 15, postgrad: 70, toefl: 10, sat: 5 },
+  toefl: { cet6: 10, postgrad: 10, toefl: 70, sat: 10 },
+  sat: { cet6: 10, postgrad: 10, toefl: 10, sat: 70 }
+};
+const EXPORT_PAGE_SIZE = 10;
+const state = { data: {}, phonetics: {}, selected: ["cet6", "postgrad", "toefl", "sat"], mode: "learn", direction: loadDirection(), theme: loadTheme(), weights: loadWeights(), customWeights: loadCustomWeights(), weightPreset: "custom", weightAnimation: null, queue: [], position: 0, revealed: false, quizAnswered: false, currentRated: false, quizAdvanceTimer: null, animateCard: false, search: "", exportQuery: "", exportPage: 1, progress: loadProgress(), events: loadEvents(), dailyTarget: loadDailyTarget() };
+
+function loadProgress() { try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {}; } catch { return {}; } }
+function loadEvents() { try { const events = JSON.parse(localStorage.getItem(EVENTS_KEY)); return Array.isArray(events) ? events : []; } catch { return []; } }
+function loadDailyTarget() { const saved = Number(localStorage.getItem(TARGET_KEY)); return Number.isFinite(saved) ? Math.min(200, Math.max(20, Math.round(saved))) : 20; }
+function loadDirection() { return localStorage.getItem(DIRECTION_KEY) === "zh-en" ? "zh-en" : "en-zh"; }
+function loadTheme() { return localStorage.getItem(THEME_KEY) === "night" ? "night" : "day"; }
+function loadWeights() { try { const saved = JSON.parse(localStorage.getItem(WEIGHTS_KEY)); return Object.fromEntries(Object.keys(LIBRARIES).map(id => [id, Number.isFinite(Number(saved?.[id])) ? Math.min(100, Math.max(0, Number(saved[id]))) : 25])); } catch { return { ...WEIGHT_PRESETS.equal }; } }
+function loadCustomWeights() { try { const saved = JSON.parse(localStorage.getItem(CUSTOM_WEIGHTS_KEY)); if (!saved || typeof saved !== "object") return null; return Object.fromEntries(Object.keys(LIBRARIES).map(id => [id, Number.isFinite(Number(saved[id])) ? Math.min(100, Math.max(0, Number(saved[id]))) : 25])); } catch { return null; } }
+function saveProgress() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.progress)); }
+function saveEvents() { localStorage.setItem(EVENTS_KEY, JSON.stringify(state.events)); }
+function saveDailyTarget() { localStorage.setItem(TARGET_KEY, String(state.dailyTarget)); }
+function saveDirection() { localStorage.setItem(DIRECTION_KEY, state.direction); }
+function saveTheme() { localStorage.setItem(THEME_KEY, state.theme); }
+function saveWeights() { localStorage.setItem(WEIGHTS_KEY, JSON.stringify(state.weights)); }
+function saveCustomWeights() { localStorage.setItem(CUSTOM_WEIGHTS_KEY, JSON.stringify(state.customWeights)); }
+function setDataBackupStatus(text, good = true) { const element = document.getElementById("data-backup-status"); if (element) { element.textContent = text; element.style.color = good ? "var(--muted)" : "var(--red)"; } }
+function backupHistory() {
+  const history = new Map();
+  const sourceFor = word => Object.keys(LIBRARIES).find(id => (state.data[id] || []).some(item => item.word === word)) || "";
+  state.events.forEach(event => {
+    if (!event?.word) return;
+    const key = `${event.source || sourceFor(event.word)}:${event.word}`;
+    const item = history.get(key) || { word: event.word, source: event.source || sourceFor(event.word), firstLearnedAt: event.timestamp, lastLearnedAt: event.timestamp, attempts: 0, ratings: { hard: 0, mid: 0, easy: 0, skip: 0 } };
+    item.firstLearnedAt = Math.min(item.firstLearnedAt || event.timestamp, event.timestamp);
+    item.lastLearnedAt = Math.max(item.lastLearnedAt || event.timestamp, event.timestamp);
+    item.attempts += 1;
+    if (Object.prototype.hasOwnProperty.call(item.ratings, event.rating)) item.ratings[event.rating] += 1;
+    history.set(key, item);
+  });
+  Object.entries(state.progress).forEach(([word, progress]) => {
+    const source = sourceFor(word); const key = `${source}:${word}`;
+    if (!history.has(key)) history.set(key, { word, source, firstLearnedAt: null, lastLearnedAt: null, attempts: Number(progress.seen) || 0, ratings: { hard: Number(progress.wrong) || 0, mid: 0, easy: Number(progress.correct) || 0, skip: Number(progress.skipped) || 0 } });
+  });
+  return [...history.values()].sort((a, b) => (b.lastLearnedAt || 0) - (a.lastLearnedAt || 0));
+}
+function buildBackupPayload() {
+  return { format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: new Date().toISOString(), settings: { selected: [...state.selected], mode: state.mode, direction: state.direction, theme: state.theme, dailyTarget: state.dailyTarget, weights: { ...state.weights }, customWeights: state.customWeights ? { ...state.customWeights } : null, weightPreset: state.weightPreset }, records: { progress: state.progress, events: state.events }, history: backupHistory() };
+}
+function finiteNumber(value, fallback = 0) { const number = Number(value); return Number.isFinite(number) ? number : fallback; }
+function normalizeBackupWeights(value, fallback = WEIGHT_PRESETS.equal) { const source = value && typeof value === "object" && !Array.isArray(value) ? value : fallback; return Object.fromEntries(Object.keys(LIBRARIES).map(id => [id, Math.min(100, Math.max(0, finiteNumber(source[id], fallback[id] ?? 25)))])); }
+function normalizeBackupData(payload) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload) || payload.format !== BACKUP_FORMAT || Number(payload.version) !== BACKUP_VERSION) throw new Error("文件不是兼容的 ELP 学习数据备份");
+  const settings = payload.settings && typeof payload.settings === "object" ? payload.settings : {};
+  const records = payload.records && typeof payload.records === "object" ? payload.records : {};
+  const progress = {};
+  if (records.progress && typeof records.progress === "object" && !Array.isArray(records.progress)) Object.entries(records.progress).forEach(([word, item]) => { if (word && item && typeof item === "object") progress[word] = { seen: Math.max(0, Math.round(finiteNumber(item.seen))), correct: Math.max(0, Math.round(finiteNumber(item.correct))), wrong: Math.max(0, Math.round(finiteNumber(item.wrong))), skipped: Math.max(0, Math.round(finiteNumber(item.skipped))), due: Math.max(0, finiteNumber(item.due)), last: typeof item.last === "string" ? item.last : "", rating: ["hard", "mid", "easy", "skip"].includes(item.rating) ? item.rating : "" }; });
+  const events = Array.isArray(records.events) ? records.events.filter(event => event && typeof event === "object" && String(event.word || "").trim() && Number.isFinite(Number(event.timestamp))).map(event => ({ timestamp: Math.max(0, Math.round(Number(event.timestamp))), word: String(event.word).trim(), source: Object.prototype.hasOwnProperty.call(LIBRARIES, event.source) ? event.source : "", rating: ["hard", "mid", "easy", "skip"].includes(event.rating) ? event.rating : "mid", mode: ["learn", "quiz", "review"].includes(event.mode) ? event.mode : "learn" })) : [];
+  const selected = Array.isArray(settings.selected) ? settings.selected.filter(id => Object.prototype.hasOwnProperty.call(LIBRARIES, id)) : Object.keys(LIBRARIES);
+  const weights = normalizeBackupWeights(settings.weights);
+  const customWeights = settings.customWeights === null || settings.customWeights === undefined ? null : normalizeBackupWeights(settings.customWeights);
+  const mode = ["learn", "quiz", "review"].includes(settings.mode) ? settings.mode : "learn";
+  const direction = settings.direction === "zh-en" ? "zh-en" : "en-zh";
+  const theme = settings.theme === "night" ? "night" : "day";
+  const dailyTarget = Math.min(200, Math.max(20, Math.round(finiteNumber(settings.dailyTarget, 20))));
+  const weightPreset = ["equal", "cet6", "postgrad", "toefl", "sat", "custom"].includes(settings.weightPreset) ? settings.weightPreset : (matchingWeightPreset(weights) || "custom");
+  return { progress, events, selected, mode, direction, theme, dailyTarget, weights, customWeights, weightPreset };
+}
+function exportLearningData() { const payload = JSON.stringify(buildBackupPayload(), null, 2); const blob = new Blob([payload], { type: "application/json;charset=utf-8" }); const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = `ELP-学习数据-${todayKey()}.json`; document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url); setDataBackupStatus(`已导出 ${Object.keys(state.progress).length} 个词条和 ${state.events.length} 条记录`); }
+async function importLearningData(file) {
+  if (!file) return;
+  if (file.size > 25 * 1024 * 1024) { setDataBackupStatus("备份文件超过 25 MB，未导入", false); return; }
+  try {
+    const payload = normalizeBackupData(JSON.parse(await file.text()));
+    if (!confirm("导入会覆盖当前学习记录、历史记录和偏好设置，确定继续吗？")) return;
+    state.progress = payload.progress; state.events = payload.events; state.selected = payload.selected; state.mode = payload.mode; state.direction = payload.direction; state.theme = payload.theme; state.dailyTarget = payload.dailyTarget; state.weights = payload.weights; state.customWeights = payload.customWeights; state.weightPreset = payload.weightPreset;
+    saveProgress(); saveEvents(); saveDailyTarget(); saveDirection(); saveTheme(); saveWeights(); saveCustomWeights();
+    document.querySelectorAll("[data-library]").forEach(input => { input.checked = state.selected.includes(input.dataset.library); });
+    document.querySelectorAll("[data-mode]").forEach(button => button.classList.toggle("active", button.dataset.mode === state.mode));
+    setText("mode-title", state.mode === "learn" ? "主动学习" : state.mode === "quiz" ? "快速测验" : "间隔复习");
+    state.queue = []; state.position = 0; state.revealed = false; state.quizAnswered = false; state.currentRated = false; state.exportPage = 1; state.exportQuery = ""; document.getElementById("export-search").value = "";
+    applyDailyTarget(state.dailyTarget); syncDirectionButtons(); syncTheme(); syncWeightControls(); refreshQueue(); updateStats(); renderResults(); renderExportPreview(); setDataBackupStatus(`已导入 ${Object.keys(state.progress).length} 个词条和 ${state.events.length} 条记录`);
+  } catch (error) { setDataBackupStatus(error.message || "导入失败，请选择 ELP 导出的 JSON 文件", false); }
+}
+function allSelectedWords() { return state.selected.flatMap(id => (state.data[id] || []).map(entry => ({ ...entry, source: id }))); }
+function currentWord() { return state.queue[state.position]; }
+function todayKey() { const now = new Date(); const pad = value => String(value).padStart(2, "0"); return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`; }
+function todayLearnedCount() { return Object.values(state.progress).filter(item => item.last === todayKey()).length; }
+function progressFor(word) { return { seen: 0, correct: 0, wrong: 0, skipped: 0, due: 0, last: "", rating: "", ...(state.progress[word] || {}) }; }
+function uniqueBy(items, keyFor) { const seen = new Set(); return items.filter(item => { const key = keyFor(item); if (seen.has(key)) return false; seen.add(key); return true; }); }
+function mergeLibraryEntries(entries) {
+  const merged = new Map();
+  entries.forEach(entry => {
+    if (!entry?.word) return;
+    const key = String(entry.word).trim().toLowerCase();
+    const existing = merged.get(key) || { ...entry, translations: [], phrases: [], sentences: [], examSentences: [], phonetics: {}, sourceBooks: [] };
+    existing.translations = uniqueBy([...existing.translations, ...(entry.translations || [])], item => `${String(item.translation || "").trim()}|${item.type || ""}`);
+    existing.phrases = uniqueBy([...existing.phrases, ...(entry.phrases || [])], item => `${String(item.phrase || "").trim()}|${String(item.translation || "").trim()}`);
+    existing.sentences = uniqueBy([...existing.sentences, ...(entry.sentences || [])], item => `${String(item.sentence || "").trim()}|${String(item.translation || "").trim()}`).slice(0, 4);
+    existing.examSentences = uniqueBy([...existing.examSentences, ...(entry.examSentences || [])], item => `${String(item.sentence || "").trim()}|${String(item.source || "").trim()}`).slice(0, 4);
+    existing.phonetics = { ...(existing.phonetics || {}), ...(entry.phonetics || {}) };
+    existing.sourceBooks = uniqueBy([...(existing.sourceBooks || []), ...(entry.sourceBooks || [])], item => item);
+    merged.set(key, existing);
+  });
+  return [...merged.values()];
+}
+function markProgress(word, rating) {
+  const old = progressFor(word.word); const now = Date.now();
+  const delay = rating === "easy" ? 7 : rating === "mid" ? 2 : 0;
+  state.progress[word.word] = { seen: old.seen + 1, correct: old.correct + (rating === "easy" ? 1 : 0), wrong: old.wrong + (rating === "easy" || rating === "skip" ? 0 : 1), skipped: old.skipped + (rating === "skip" ? 1 : 0), due: now + delay * 86400000, last: todayKey(), rating };
+  state.events.push({ timestamp: now, word: word.word, source: word.source, rating, mode: state.mode });
+  state.currentRated = true;
+  saveProgress();
+  saveEvents();
+}
+function shuffle(items) { const result = [...items]; for (let index = result.length - 1; index > 0; index -= 1) { const randomIndex = Math.floor(Math.random() * (index + 1)); [result[index], result[randomIndex]] = [result[randomIndex], result[index]]; } return result; }
+function setText(id, value) { document.getElementById(id).textContent = value; }
+function show(id, visible = true) { document.getElementById(id).classList.toggle("is-hidden", !visible); }
+function normalizeMeaning(value) { return String(value || "").replace(/^\([^)]{1,12}\)\s*/, "").replace(/\s*[<＜]\s*$/, "").replace(/\s*([,，;；])\s*/g, "$1").trim(); }
+function meanings(word) { return uniqueBy((word.translations || []).map(t => { const translation = normalizeMeaning(t.translation); return `${translation}${t.type ? ` (${t.type})` : ""}`; }).filter(Boolean), value => value); }
+function setStatus(text, good = true) { const el = document.getElementById("load-status"); el.textContent = text; el.style.color = good ? "var(--green)" : "var(--red)"; }
+function applyDailyTarget(value) { const numeric = Number(value); state.dailyTarget = Number.isFinite(numeric) ? Math.min(200, Math.max(20, Math.round(numeric))) : 20; saveDailyTarget(); document.getElementById("daily-target").value = state.dailyTarget; setText("daily-target-label", state.dailyTarget); }
+function directionLabel() { return state.direction === "zh-en" ? "中文释义 → English" : "English → 中文"; }
+function syncDirectionButtons() { document.querySelectorAll("[data-direction]").forEach(item => item.classList.toggle("active", item.dataset.direction === state.direction)); }
+function syncTheme() { document.body.dataset.theme = state.theme; const button = document.getElementById("theme-toggle"); button.textContent = state.theme === "night" ? "日间模式" : "夜间模式"; button.title = state.theme === "night" ? "切换日间模式" : "切换夜间模式"; }
+function matchingWeightPreset(weights) { return Object.keys(WEIGHT_PRESETS).find(name => Object.keys(LIBRARIES).every(id => weights[id] === WEIGHT_PRESETS[name][id])); }
+function syncWeightControls() { document.querySelectorAll("[data-weight-library]").forEach(input => { const id = input.dataset.weightLibrary; const value = state.weights[id] ?? 25; const active = state.selected.includes(id); input.value = value; input.disabled = !active; input.closest(".weight-control")?.classList.toggle("is-disabled", !active); const output = document.getElementById(`weight-value-${id}`); if (output) output.textContent = active ? `${value}%` : "未启用"; }); document.querySelectorAll("[data-preset]").forEach(button => button.classList.toggle("active", button.dataset.preset === state.weightPreset)); const saved = Boolean(state.customWeights); const matchesSaved = saved && Object.keys(LIBRARIES).every(id => state.weights[id] === state.customWeights[id]); const saveButton = document.getElementById("save-custom-weight"); if (saveButton) saveButton.textContent = saved ? "更新自定义" : "保存自定义"; const status = document.getElementById("custom-weight-status"); if (status) status.textContent = !saved ? "手动调整仅对当前分布生效" : (state.weightPreset === "custom" && !matchesSaved ? "本次调整尚未保存，点击更新自定义" : "可随时加载已保存的自定义分布"); }
+function cancelWeightAnimation() { if (state.weightAnimation) { cancelAnimationFrame(state.weightAnimation); state.weightAnimation = null; } }
+function animateWeightPreset(name, target) { cancelWeightAnimation(); const start = { ...state.weights }; const startedAt = performance.now(); const duration = 520; const step = now => { const progress = Math.min(1, (now - startedAt) / duration); const eased = 1 - Math.pow(1 - progress, 3); state.weights = Object.fromEntries(Object.keys(LIBRARIES).map(id => [id, Math.round((start[id] + (target[id] - start[id]) * eased) / 5) * 5])); syncWeightControls(); if (progress < 1) state.weightAnimation = requestAnimationFrame(step); else { state.weightAnimation = null; state.weights = { ...target }; state.weightPreset = name; saveWeights(); syncWeightControls(); refreshQueue(); } }; state.weightAnimation = requestAnimationFrame(step); }
+function applyWeightPreset(name) { if (name === "custom") { if (!state.customWeights) { state.weightPreset = "custom"; syncWeightControls(); return; } animateWeightPreset("custom", state.customWeights); return; } if (!WEIGHT_PRESETS[name]) return; animateWeightPreset(name, WEIGHT_PRESETS[name]); }
+function saveCurrentCustomWeights() { cancelWeightAnimation(); state.customWeights = { ...state.weights }; state.weightPreset = "custom"; saveCustomWeights(); saveWeights(); syncWeightControls(); }
+function updateLibraryCounts() { document.querySelectorAll("[data-library]").forEach(input => { const count = input.closest(".library-option")?.querySelector("small"); if (count) count.textContent = (state.data[input.dataset.library] || []).length.toLocaleString(); }); }
+
+async function loadData() {
+  try {
+    await Promise.all(Object.entries(LIBRARIES).map(async ([id, lib]) => {
+      const response = await fetch(lib.file); if (!response.ok) throw new Error(`${lib.file}: ${response.status}`);
+      const baseEntries = await response.json();
+      const dictResponse = await fetch(DICT_FILES[id]);
+      const dictEntries = dictResponse.ok ? await dictResponse.json() : [];
+      state.data[id] = mergeLibraryEntries([...baseEntries, ...dictEntries]);
+    }));
+    await loadPhonetics();
+    state.weightPreset = state.customWeights && Object.keys(LIBRARIES).every(id => state.weights[id] === state.customWeights[id]) ? "custom" : (matchingWeightPreset(state.weights) || "custom"); setStatus("词库已就绪"); updateLibraryCounts(); applyDailyTarget(state.dailyTarget); syncDirectionButtons(); syncTheme(); syncWeightControls(); setDefaultExportRange(); refreshQueue(); updateStats(); renderResults(); renderExportPreview();
+  } catch (error) { setStatus("请通过 start.ps1 启动", false); document.getElementById("word").textContent = "无法读取词库"; document.getElementById("definition").textContent = "浏览器禁止直接从 file:// 读取 JSON，请运行 start.ps1 后打开 http://localhost:8765。"; show("definition"); console.error(error); }
+}
+async function loadPhonetics() {
+  await Promise.all(Object.entries(PHONETIC_FILES).map(async ([id, file]) => {
+    state.phonetics[id] = {};
+    try {
+      const response = await fetch(file);
+      if (!response.ok) return;
+      const lines = (await response.text()).split(/\r?\n/);
+      lines.forEach(line => {
+        if (!line.trim()) return;
+        try {
+          const entry = JSON.parse(line);
+          if (entry.word) {
+            const existing = state.phonetics[id][entry.word] || { us: [], uk: [] };
+            const split = value => String(value || "").split(/[;；]/).map(item => item.trim()).filter(Boolean);
+            existing.us = uniqueBy([...existing.us, ...split(entry.us)], item => item);
+            existing.uk = uniqueBy([...existing.uk, ...split(entry.uk)], item => item);
+            state.phonetics[id][entry.word] = existing;
+          }
+        } catch { /* Optional phonetic rows can be skipped safely. */ }
+      });
+    } catch { /* Missing optional phonetic files do not block startup. */ }
+  }));
+}
+function weightedSample(items, count) {
+  const groups = new Map();
+  items.forEach(item => { if (!groups.has(item.source)) groups.set(item.source, []); groups.get(item.source).push(item); });
+  const result = [];
+  while (result.length < count && groups.size) {
+    const available = [...groups.entries()].filter(([, group]) => group.length);
+    const weighted = available.map(([source, group]) => ({ source, group, weight: Number(state.weights[source]) || 0 }));
+    const totalWeight = weighted.reduce((sum, item) => sum + item.weight, 0);
+    const target = Math.random() * (totalWeight || weighted.length);
+    let cursor = 0;
+    let selected = weighted[weighted.length - 1];
+    for (const item of weighted) { cursor += totalWeight ? item.weight : 1; if (target < cursor) { selected = item; break; } }
+    const index = Math.floor(Math.random() * selected.group.length);
+    result.push(selected.group.splice(index, 1)[0]);
+    if (!selected.group.length) groups.delete(selected.source);
+  }
+  return result;
+}
+function refreshQueue() {
+  const words = allSelectedWords(); const due = words.filter(w => progressFor(w.word).due && progressFor(w.word).due <= Date.now());
+  const eligible = state.mode === "review" ? due : words.filter(w => !progressFor(w.word).last || progressFor(w.word).last !== todayKey());
+  state.queue = weightedSample(eligible, state.dailyTarget);
+  if (!state.queue.length && state.mode !== "review") state.queue = weightedSample(words, state.dailyTarget);
+  state.position = 0; state.revealed = false; state.quizAnswered = false; state.currentRated = false; renderCard();
+}
+// Keep the main text inside a readable viewport range without clipping long entries.
+const CARD_FONT_BOUNDS = { word: { min: 34, max: 62 }, prompt: { min: 18, max: 26 }, definition: { min: 16, max: 22 } };
+let cardFitFrame = null;
+function fitCardText(element, bounds, maxHeight) {
+  if (!element || element.classList.contains("is-hidden") || !element.clientWidth) return;
+  element.style.fontSize = "";
+  const cssSize = Number.parseFloat(getComputedStyle(element).fontSize);
+  let size = Math.min(bounds.max, Number.isFinite(cssSize) ? cssSize : bounds.max);
+  element.style.fontSize = `${size}px`;
+  while (size > bounds.min && element.scrollHeight > maxHeight) { size -= 1; element.style.fontSize = `${size}px`; }
+  element.style.fontSize = `${size}px`;
+}
+function fitStudyCard() {
+  cardFitFrame = null;
+  const card = document.getElementById("study-card");
+  const word = document.getElementById("word");
+  if (!card || !word || card.classList.contains("is-hidden")) return;
+  const cardTop = Math.max(0, card.getBoundingClientRect().top);
+  const viewportBudget = Math.max(360, window.innerHeight - cardTop - 34);
+  const wordBounds = state.direction === "zh-en" || word.classList.contains("meaning-prompt") ? CARD_FONT_BOUNDS.prompt : CARD_FONT_BOUNDS.word;
+  fitCardText(word, wordBounds, Math.max(112, Math.min(260, viewportBudget * .32)));
+  fitCardText(document.getElementById("definition"), CARD_FONT_BOUNDS.definition, Math.max(108, Math.min(230, viewportBudget * .28)));
+}
+function scheduleCardFit() { if (cardFitFrame == null) cardFitFrame = requestAnimationFrame(fitStudyCard); }
+function renderCard() {
+  const word = currentWord(); const total = state.queue.length; const progress = state.mode === "review" ? (total ? `${Math.min(state.position + 1, total)} / ${total}` : "0 / 0") : `${todayLearnedCount()} / ${state.dailyTarget}`;
+  setText("queue-label", state.mode === "review" ? "到期复习" : state.mode === "quiz" ? "四选一测验" : "今日队列"); setText("queue-count", progress);
+  if (!word) { show("study-card", false); show("quiz-options", false); show("empty-state"); return; }
+  show("study-panel"); show("study-card"); show("empty-state", false); const card = document.getElementById("study-card"); card.classList.toggle("word-transition", state.animateCard); state.animateCard = false; const prompt = document.getElementById("word"); prompt.classList.toggle("meaning-prompt", state.direction === "zh-en" && !state.revealed); setText("word", state.direction === "zh-en" ? (meanings(word).join("；") || "暂无释义") : word.word); setText("word-phonetic", state.direction === "zh-en" && !state.revealed ? "" : phoneticFor(word)); setText("word-source", directionLabel()); setText("word-level", LIBRARIES[word.source].label); setText("word-index", String(state.position + 1).padStart(2, "0"));
+  setText("answer-hint", ""); show("answer-hint", false);
+  const definition = document.getElementById("definition"); definition.innerHTML = state.direction === "zh-en" ? `<span>${escapeHtml(word.word)}</span>` : meanings(word).map(m => `<span>${escapeHtml(m)}</span>`).join(" · "); definition.classList.toggle("direction-en-zh", state.direction === "en-zh"); definition.classList.toggle("direction-zh-en", state.direction === "zh-en"); definition.classList.toggle("is-revealed", state.revealed);
+  const phrases = (word.phrases || []).slice(0, 5); document.getElementById("phrases").innerHTML = phrases.length ? phrases.map(p => `<div><strong>${escapeHtml(p.phrase)}</strong>${escapeHtml(p.translation)}</div>`).join("") : "";
+  const sentences = (word.sentences || []).slice(0, 3); const examSentences = (word.examSentences || []).slice(0, 2); const sentenceBlock = [...sentences.map(item => `<div><strong>例句</strong>${escapeHtml(item.sentence)}${item.translation ? `<span>${escapeHtml(item.translation)}</span>` : ""}</div>`), ...examSentences.map(item => `<div><strong>真题</strong>${escapeHtml(item.sentence)}${item.source ? `<span>${escapeHtml(item.source)}</span>` : ""}</div>`)]; document.getElementById("sentences").innerHTML = sentenceBlock.join("");
+  show("definition", state.revealed); show("phrases", state.revealed && phrases.length); show("sentences", state.revealed && sentenceBlock.length); show("reveal-button", !state.revealed); show("rating-actions", state.revealed && state.mode !== "quiz"); show("quiz-options", state.mode === "quiz");
+  if (state.mode === "quiz") renderQuiz(word); else document.getElementById("quiz-options").innerHTML = "";
+  scheduleCardFit();
+}
+function phoneticFor(word) { const phonetic = word.phonetics && (word.phonetics.us || word.phonetics.uk) ? word.phonetics : state.phonetics[word.source]?.[word.word]; const values = value => (Array.isArray(value) ? value : String(value || "").split(/[;；]/)).map(item => item.trim()).filter(Boolean); const us = values(phonetic?.us); const uk = values(phonetic?.uk); if (!us.length && !uk.length) return "音标暂无"; return [us.length && `US ${us.map(value => `/${value}/`).join(" ")}`, uk.length && `UK ${uk.map(value => `/${value}/`).join(" ")}`].filter(Boolean).join(" · "); }
+function renderQuiz(answer) {
+  setText("word", state.direction === "zh-en" ? (meanings(answer).join("；") || "暂无释义") : answer.word); setText("word-source", directionLabel()); const pool = allSelectedWords().filter(item => item.word !== answer.word); const options = shuffle([answer, ...shuffle(pool).slice(0, 3)]); document.getElementById("quiz-options").innerHTML = options.map((option, index) => `<button class="quiz-option" data-answer="${escapeHtml(option.word)}"><b>${String.fromCharCode(65 + index)}</b>&nbsp; ${escapeHtml(state.direction === "zh-en" ? option.word : (meanings(option).join("；") || ""))}</button>`).join("");
+  document.querySelectorAll(".quiz-option").forEach(button => button.addEventListener("click", () => answerQuiz(button, answer)));
+}
+function answerQuiz(button, answer) { if (state.quizAnswered) return; state.quizAnswered = true; const correct = button.dataset.answer === answer.word; document.querySelectorAll(".quiz-option").forEach(item => { if (item.dataset.answer === answer.word) item.classList.add("correct"); }); if (!correct) button.classList.add("wrong"); markProgress(answer, correct ? "easy" : "hard"); const correctAnswer = state.direction === "zh-en" ? answer.word : meanings(answer).join("；"); setText("answer-hint", correct ? "回答正确，即将进入下一题" : `正确答案：${correctAnswer}，即将进入下一题`); show("answer-hint"); updateStats(); renderExportPreview(); state.quizAdvanceTimer = setTimeout(() => { state.quizAdvanceTimer = null; if (state.quizAnswered) next(); }, 900); }
+function centerStudyPanel() { document.getElementById("study-panel")?.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" }); }
+function centerStudyPanelAfterChange() { requestAnimationFrame(() => { centerStudyPanel(); scheduleCardFit(); window.setTimeout(scheduleCardFit, 360); }); }
+function next() { if (state.quizAdvanceTimer) { clearTimeout(state.quizAdvanceTimer); state.quizAdvanceTimer = null; } if (state.mode !== "quiz" && currentWord() && !state.currentRated) { setText("answer-hint", "请先选择掌握程度（不认识 / 模糊 / 认识）"); show("answer-hint"); return; } if (state.position < state.queue.length - 1) { state.position += 1; state.revealed = false; state.quizAnswered = false; state.currentRated = false; state.animateCard = true; renderCard(); centerStudyPanelAfterChange(); } else { state.queue = []; renderCard(); updateStats(); } }
+function reveal() { state.revealed = true; renderCard(); const definition = document.getElementById("definition"); definition.classList.remove("definition-flash"); requestAnimationFrame(() => { definition.classList.add("definition-flash"); centerStudyPanel(); scheduleCardFit(); window.setTimeout(scheduleCardFit, 360); }); }
+function updateStats() { const words = allSelectedWords(); const entries = Object.values(state.progress); const due = words.filter(w => progressFor(w.word).due && progressFor(w.word).due <= Date.now()).length; const learned = todayLearnedCount(); const scored = entries.reduce((sum, p) => sum + p.correct + p.wrong, 0); const correct = entries.reduce((sum, p) => sum + p.correct, 0); setText("stat-learned", learned); setText("stat-due", due); setText("stat-accuracy", scored ? `${Math.round(correct / scored * 100)}%` : "0%"); setText("stat-total", words.length.toLocaleString()); const today = Math.min(learned, state.dailyTarget); setText("daily-count", today); setText("daily-target-label", state.dailyTarget); document.getElementById("daily-progress").style.width = `${Math.min(learned / state.dailyTarget * 100, 100)}%`; }
+function renderResults() { const list = document.getElementById("result-list"); const query = state.search.trim().toLowerCase(); if (!query) { list.innerHTML = "<div class='result-row'><span class='result-meaning'>输入单词或中文释义开始查找</span></div>"; setText("result-count", ""); return; } const hits = allSelectedWords().filter(w => w.word.toLowerCase().includes(query) || meanings(w).some(m => m.toLowerCase().includes(query))).slice(0, 12); setText("result-count", `${hits.length} 条`); list.innerHTML = hits.length ? hits.map(w => `<button class="result-row" data-word="${escapeHtml(w.word)}"><span class="result-word">${escapeHtml(w.word)}</span><span class="result-meaning">${escapeHtml(meanings(w).join("；"))}</span><span class="result-source">${LIBRARIES[w.source].label}</span></button>`).join("") : "<div class='result-row'><span class='result-meaning'>没有找到匹配词条</span></div>"; list.querySelectorAll("button").forEach(button => button.addEventListener("click", () => { const match = allSelectedWords().find(item => item.word === button.dataset.word); if (match) { state.queue = [match]; state.position = 0; state.revealed = true; state.quizAnswered = false; state.currentRated = false; renderCard(); } })); }
+function escapeHtml(value) { return String(value).replace(/[&<>\"]/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\\": "&#92;", '"': "&quot;" }[char])); }
+
+function localDateTimeValue(date) { const pad = value => String(value).padStart(2, "0"); return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`; }
+function setDefaultExportRange() { const now = new Date(); const start = new Date(now); start.setHours(0, 0, 0, 0); document.getElementById("export-start").value = localDateTimeValue(start); document.getElementById("export-end").value = localDateTimeValue(now); }
+function exportEvents() { const startValue = document.getElementById("export-start").value; const endValue = document.getElementById("export-end").value; const start = new Date(startValue).getTime(); const end = new Date(endValue).getTime(); if (!startValue || !endValue || Number.isNaN(start) || Number.isNaN(end) || start > end) return []; return state.events.filter(event => event.timestamp >= start && event.timestamp <= end).sort((a, b) => a.timestamp - b.timestamp); }
+function ratingLabel(rating) { return ({ easy: "认识", mid: "模糊", hard: "不认识", skip: "跳过" })[rating] || rating; }
+function eventRows() { const byWord = new Map(); exportEvents().forEach(event => { const word = allSelectedWords().find(item => item.word === event.word && item.source === event.source) || allSelectedWords().find(item => item.word === event.word); if (word) byWord.set(word.word, { word, rating: event.rating, timestamp: event.timestamp }); }); return [...byWord.values()]; }
+function rowData(item) { const phrases = (item.word.phrases || []).map(phrase => `${phrase.phrase}：${phrase.translation}`); return { word: item.word.word, rating: ratingLabel(item.rating), meanings: meanings(item.word).join("；"), phrases: phrases.join("；") || "—" }; }
+function filteredExportRows(rows) { const query = state.exportQuery.trim().toLowerCase(); if (!query) return rows; return rows.filter(item => { const row = rowData(item); return [row.word, row.meanings, row.phrases].join(" ").toLowerCase().includes(query); }); }
+function renderExportPreview() {
+  const events = exportEvents(); const rows = eventRows(); const visibleRows = filteredExportRows(rows); const totalPages = Math.ceil(visibleRows.length / EXPORT_PAGE_SIZE); state.exportPage = totalPages ? Math.min(Math.max(1, state.exportPage), totalPages) : 1; const pageStart = (state.exportPage - 1) * EXPORT_PAGE_SIZE; const pageRows = visibleRows.slice(pageStart, pageStart + EXPORT_PAGE_SIZE);
+  setText("export-summary", state.exportQuery.trim() ? `${events.length} 次学习，${visibleRows.length} 个匹配词` : `${events.length} 次学习，${rows.length} 个词`);
+  const preview = document.getElementById("export-preview"); preview.innerHTML = pageRows.length ? pageRows.map(item => { const row = rowData(item); return `<tr><td>${escapeHtml(row.word)}</td><td>${escapeHtml(row.rating)}</td><td>${escapeHtml(row.meanings)}</td><td>${escapeHtml(row.phrases)}</td></tr>`; }).join("") : "<tr><td colspan=\"4\">所选条件下没有学习记录</td></tr>";
+  setText("export-page-info", totalPages ? `第 ${state.exportPage} / ${totalPages} 页 · 每页 ${EXPORT_PAGE_SIZE} 条` : "第 0 / 0 页"); const pageInput = document.getElementById("export-page-input"); pageInput.value = String(state.exportPage); pageInput.max = String(Math.max(1, totalPages)); document.getElementById("export-prev").disabled = !totalPages || state.exportPage <= 1; document.getElementById("export-next").disabled = !totalPages || state.exportPage >= totalPages;
+}
+function csvCell(value) { return `"${String(value).replace(/"/g, '""')}"`; }
+function exportCsv() { const rows = filteredExportRows(eventRows()).map(rowData); if (!rows.length) { setStatus("当前筛选范围没有记录", false); return; } const header = ["词汇", "掌握程度", "释义", "常用短语"]; const content = String.fromCharCode(0xfeff) + [header, ...rows.map(row => [row.word, row.rating, row.meanings, row.phrases])].map(row => row.map(csvCell).join(",")).join(String.fromCharCode(13, 10)); const blob = new Blob([content], { type: "text/csv;charset=utf-8" }); const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = `ELP-学习词汇-${todayKey()}.csv`; link.click(); URL.revokeObjectURL(url); setStatus(`已导出 ${rows.length} 个词`); }
+function setExportPage(page) { const totalPages = Math.ceil(filteredExportRows(eventRows()).length / EXPORT_PAGE_SIZE); state.exportPage = totalPages ? Math.min(Math.max(1, Math.round(Number(page) || 1)), totalPages) : 1; renderExportPreview(); }
+
+document.querySelectorAll("[data-library]").forEach(input => input.addEventListener("change", () => { state.selected = [...document.querySelectorAll("[data-library]:checked")].map(item => item.dataset.library); syncWeightControls(); refreshQueue(); updateStats(); renderResults(); }));
+document.querySelectorAll("[data-weight-library]").forEach(input => input.addEventListener("input", event => { cancelWeightAnimation(); state.weights[event.target.dataset.weightLibrary] = Number(event.target.value); state.weightPreset = "custom"; syncWeightControls(); }));
+document.querySelectorAll("[data-weight-library]").forEach(input => input.addEventListener("change", () => refreshQueue()));
+document.querySelectorAll("[data-preset]").forEach(button => button.addEventListener("click", () => applyWeightPreset(button.dataset.preset)));
+document.getElementById("save-custom-weight").addEventListener("click", saveCurrentCustomWeights);
+document.querySelectorAll("[data-mode]").forEach(button => button.addEventListener("click", () => { document.querySelectorAll("[data-mode]").forEach(item => item.classList.remove("active")); button.classList.add("active"); state.mode = button.dataset.mode; setText("mode-title", state.mode === "learn" ? "主动学习" : state.mode === "quiz" ? "快速测验" : "间隔复习"); refreshQueue(); }));
+document.querySelectorAll("[data-direction]").forEach(button => button.addEventListener("click", () => { state.direction = button.dataset.direction; saveDirection(); syncDirectionButtons(); state.revealed = false; state.quizAnswered = false; renderCard(); }));
+function commitDailyTarget(event) { applyDailyTarget(event.target.value); refreshQueue(); updateStats(); }
+document.getElementById("daily-target").addEventListener("change", commitDailyTarget); document.getElementById("daily-target").addEventListener("blur", commitDailyTarget);
+document.getElementById("theme-toggle").addEventListener("click", () => { state.theme = state.theme === "night" ? "day" : "night"; saveTheme(); syncTheme(); });
+document.getElementById("export-learning-data").addEventListener("click", exportLearningData);
+document.getElementById("import-learning-data").addEventListener("click", () => document.getElementById("learning-data-file").click());
+document.getElementById("learning-data-file").addEventListener("change", event => { const file = event.target.files?.[0]; importLearningData(file); event.target.value = ""; });
+document.getElementById("reveal-button").addEventListener("click", reveal); document.querySelectorAll("[data-rating]").forEach(button => button.addEventListener("click", () => { markProgress(currentWord(), button.dataset.rating); next(); updateStats(); renderExportPreview(); }));
+document.getElementById("search-input").addEventListener("input", event => { state.search = event.target.value; renderResults(); });
+document.getElementById("export-refresh").addEventListener("click", () => { state.exportPage = 1; renderExportPreview(); }); document.getElementById("export-csv").addEventListener("click", exportCsv); document.getElementById("export-start").addEventListener("change", () => { state.exportPage = 1; renderExportPreview(); }); document.getElementById("export-end").addEventListener("change", () => { state.exportPage = 1; renderExportPreview(); }); document.getElementById("export-search").addEventListener("input", event => { state.exportQuery = event.target.value; state.exportPage = 1; renderExportPreview(); }); document.getElementById("export-prev").addEventListener("click", () => setExportPage(state.exportPage - 1)); document.getElementById("export-next").addEventListener("click", () => setExportPage(state.exportPage + 1)); document.getElementById("export-page-go").addEventListener("click", () => setExportPage(document.getElementById("export-page-input").value)); document.getElementById("export-page-input").addEventListener("keydown", event => { if (event.key === "Enter") setExportPage(event.target.value); });
+document.getElementById("reset-progress").addEventListener("click", () => { if (confirm("确定清空本机学习记录吗？")) { state.progress = {}; state.events = []; saveProgress(); saveEvents(); refreshQueue(); updateStats(); renderExportPreview(); } });
+document.addEventListener("keydown", event => { if (event.target.matches("input")) return; if (event.code === "Space") { event.preventDefault(); if (!state.revealed) reveal(); } if (event.key === "Enter" && state.revealed) next(); if (state.revealed && state.mode !== "quiz" && ["1", "2", "3"].includes(event.key)) { markProgress(currentWord(), ({ "1": "hard", "2": "mid", "3": "easy" })[event.key]); next(); updateStats(); renderExportPreview(); } });
+window.addEventListener("resize", scheduleCardFit);
+loadData();

@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ELP | English Learning Practice</title>
+  <meta name="theme-color" content="#176b5b">
+  <meta name="description" content="本地英语词汇学习与复习工具">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand-lockup">
+        <div class="brand-mark">ELP</div>
+        <div>
+          <h1>English Learning Practice</h1>
+          <p>把词汇变成每天可完成的小练习</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="load-status" class="status-pill">正在加载词库</span>
+        <button id="install-pwa" class="button button-quiet install-pwa is-hidden" type="button">安装到主屏幕</button>
+        <button id="theme-toggle" class="button button-quiet theme-toggle" title="切换夜间模式">夜间模式</button>
+        <button id="reset-progress" class="button button-quiet" title="清空本机学习记录">重置进度</button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <aside class="sidebar">
+        <section class="side-section">
+          <div class="section-kicker">词库范围</div>
+          <label class="library-option"><input type="checkbox" data-library="cet6" checked><span>CET6</span><small>5,651</small></label>
+          <label class="library-option"><input type="checkbox" data-library="postgrad" checked><span>考研</span><small>9,602</small></label>
+          <label class="library-option"><input type="checkbox" data-library="toefl" checked><span>TOEFL</span><small>13,477</small></label>
+          <label class="library-option"><input type="checkbox" data-library="sat" checked><span>SAT</span><small>8,887</small></label>
+        </section>
+
+        <section class="side-section weight-section">
+          <div class="section-kicker">词库频率</div>
+          <div class="weight-presets" role="group" aria-label="词库频率预设">
+            <button class="weight-preset active" data-preset="equal">均等机会</button>
+            <button class="weight-preset" data-preset="cet6">侧重 CET6</button>
+            <button class="weight-preset" data-preset="postgrad">侧重考研</button>
+            <button class="weight-preset" data-preset="toefl">侧重 TOEFL</button>
+            <button class="weight-preset" data-preset="sat">侧重 SAT</button>
+            <button class="weight-preset" data-preset="custom">自定义</button>
+          </div>
+          <div class="weight-controls">
+            <label class="weight-control"><span><b>CET6</b><output id="weight-value-cet6">25%</output></span><input type="range" min="0" max="100" step="5" value="25" data-weight-library="cet6"></label>
+            <label class="weight-control"><span><b>考研</b><output id="weight-value-postgrad">25%</output></span><input type="range" min="0" max="100" step="5" value="25" data-weight-library="postgrad"></label>
+            <label class="weight-control"><span><b>TOEFL</b><output id="weight-value-toefl">25%</output></span><input type="range" min="0" max="100" step="5" value="25" data-weight-library="toefl"></label>
+            <label class="weight-control"><span><b>SAT</b><output id="weight-value-sat">25%</output></span><input type="range" min="0" max="100" step="5" value="25" data-weight-library="sat"></label>
+          </div>
+          <div class="weight-actions"><button id="save-custom-weight" class="button button-outline">保存自定义</button><span id="custom-weight-status">手动调整仅对当前分布生效</span></div>
+          <p>按相对权重归一化，不要求总和为 100%；权重越高，下一轮抽到该词库的机会越大。</p>
+        </section>
+
+        <section class="side-section">
+          <div class="section-kicker">练习模式</div>
+          <div class="mode-switch" role="tablist">
+            <button class="mode-button active" data-mode="learn" role="tab">学习</button>
+            <button class="mode-button" data-mode="quiz" role="tab">测验</button>
+            <button class="mode-button" data-mode="review" role="tab">复习</button>
+          </div>
+        </section>
+
+        <section class="side-section">
+          <div class="section-kicker">背诵方向</div>
+          <div class="mode-switch direction-switch" role="group">
+            <button class="mode-button active" data-direction="en-zh">英 → 中</button>
+            <button class="mode-button" data-direction="zh-en">中 → 英</button>
+          </div>
+        </section>
+
+        <section class="side-section side-tip">
+          <div class="section-kicker">今日节奏</div>
+          <div class="daily-target"><strong id="daily-count">0</strong><span>/ <b id="daily-target-label">20</b> 词</span></div>
+          <div class="progress-track"><span id="daily-progress"></span></div>
+          <label class="daily-setting"><span>每日目标（20–200）</span><input id="daily-target" type="number" min="20" max="200" step="1" value="20"></label>
+          <p>完成目标后，再用复习模式巩固薄弱词。</p>
+        </section>
+
+        <section class="side-section data-backup-section">
+          <div class="section-kicker">数据备份</div>
+          <div class="data-backup-actions">
+            <button id="export-learning-data" class="button button-outline" type="button">导出学习数据</button>
+            <button id="import-learning-data" class="button button-outline" type="button">导入学习数据</button>
+            <input id="learning-data-file" class="is-hidden" type="file" accept="application/json,.json">
+          </div>
+          <p id="data-backup-status">包含学习记录、历史词汇和词库频率偏好。</p>
+        </section>
+      </aside>
+
+      <main class="main-content">
+        <div class="content-heading">
+          <div>
+            <div class="section-kicker">当前练习</div>
+            <h2 id="mode-title">主动学习</h2>
+          </div>
+          <label class="search-box"><span aria-hidden="true">⌕</span><input id="search-input" type="search" placeholder="搜索单词或释义"></label>
+        </div>
+
+        <section id="study-panel" class="study-panel">
+          <div class="study-meta"><span id="queue-label">今日队列</span><span id="queue-count">0 / 0</span></div>
+          <div id="study-card" class="study-card">
+            <div class="word-line"><span id="word-level" class="level-tag">CET6</span><span id="word-index" class="word-index">01</span></div>
+            <div id="word" class="word">加载中</div>
+            <div id="word-phonetic" class="word-phonetic">音标加载中</div>
+            <div id="word-source" class="word-source">English word</div>
+            <div id="definition" class="definition is-hidden"></div>
+            <div id="phrases" class="phrases is-hidden"></div>
+            <div id="sentences" class="sentences is-hidden"></div>
+            <div id="answer-hint" class="answer-hint is-hidden"></div>
+            <div class="card-actions">
+              <button id="reveal-button" class="button button-primary">显示释义 <span class="key-hint">Space</span></button>
+            </div>
+            <div id="rating-actions" class="rating-actions is-hidden">
+              <button class="rating-button rating-hard" data-rating="hard"><span>不认识</span><small>1</small></button>
+              <button class="rating-button rating-mid" data-rating="mid"><span>模糊</span><small>2</small></button>
+              <button class="rating-button rating-easy" data-rating="easy"><span>认识</span><small>3</small></button>
+            </div>
+          </div>
+          <div id="quiz-options" class="quiz-options is-hidden"></div>
+          <div id="empty-state" class="empty-state is-hidden"><div class="empty-icon">✓</div><h3>这一轮完成了</h3><p>换一个词库范围，或进入复习模式继续巩固。</p></div>
+        </section>
+
+        <section class="stats-grid">
+          <div class="stat-card"><span>今日已学</span><strong id="stat-learned">0</strong><small>个词</small></div>
+          <div class="stat-card"><span>待复习</span><strong id="stat-due">0</strong><small>个词</small></div>
+          <div class="stat-card"><span>掌握率</span><strong id="stat-accuracy">0%</strong><small>基于已评分词条</small></div>
+          <div class="stat-card"><span>当前词库</span><strong id="stat-total">0</strong><small>个词</small></div>
+        </section>
+
+        <section class="lookup-section">
+          <div class="lookup-heading"><div><div class="section-kicker">快速查词</div><h3>当前词库中的匹配结果</h3></div><span id="result-count">0 条</span></div>
+          <div id="result-list" class="result-list"></div>
+        </section>
+
+        <section class="export-section">
+          <div class="lookup-heading">
+            <div><div class="section-kicker">学习时间线</div><h3>按时间导出学习词汇</h3></div>
+            <span id="export-summary">选择时间范围</span>
+          </div>
+          <div class="export-toolbar">
+            <label><span>开始时间</span><input id="export-start" type="datetime-local"></label>
+            <label><span>结束时间</span><input id="export-end" type="datetime-local"></label>
+            <button id="export-refresh" class="button button-outline">查询记录</button>
+            <button id="export-csv" class="button button-primary">导出 CSV</button>
+          </div>
+          <div class="export-view-controls">
+            <label class="export-search"><span>筛选词汇</span><input id="export-search" type="search" placeholder="搜索当前时间范围内的词汇"></label>
+            <div class="export-pagination" aria-label="学习记录分页">
+              <button id="export-prev" class="button button-outline" type="button">上一页</button>
+              <span id="export-page-info">第 1 / 1 页</span>
+              <label><span>跳转页码</span><input id="export-page-input" type="number" min="1" step="1" value="1" inputmode="numeric"></label>
+              <button id="export-page-go" class="button button-outline" type="button">跳转</button>
+              <button id="export-next" class="button button-outline" type="button">下一页</button>
+            </div>
+          </div>
+          <p class="export-note">导出的表格包含：词汇、掌握程度、释义、常用短语。CSV 使用 UTF-8 编码，可直接用 Excel 打开。</p>
+          <div class="export-table-wrap">
+            <table class="export-table">
+              <thead><tr><th>词汇</th><th>掌握程度</th><th>释义</th><th>常用短语</th></tr></thead>
+              <tbody id="export-preview"><tr><td colspan="4">还没有查询记录</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+  <script src="app.js"></script>
+  <script src="pwa.js"></script>
+</body>
+</html>
