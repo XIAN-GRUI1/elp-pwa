@@ -29,3 +29,8 @@ PWA 需要通过 `https://` 或 `localhost` 打开，不能直接双击 `index.h
 - `service-worker.js`：离线缓存脚本
 - `pwa.js`：注册离线缓存和安装提示
 - `icon.svg`：应用图标
+
+## 当前版本
+
+- Service Worker 缓存版本为 `v3`，更新部署后会自动替换旧缓存。
+- 快速测验答错的词会记录到页面中的“错题本”，支持点击回看、JSON 备份和清空。
