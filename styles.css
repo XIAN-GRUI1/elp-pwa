@@ -153,6 +153,17 @@ body[data-theme="night"] .weight-preset { background: transparent; color: var(--
 body[data-theme="night"] .weight-preset:hover, body[data-theme="night"] .weight-preset.active { background: var(--green-pale); color: var(--green); }
 body[data-theme="night"] .search-box, body[data-theme="night"] .daily-setting input, body[data-theme="night"] .export-toolbar input, body[data-theme="night"] .export-search input, body[data-theme="night"] .export-pagination input, body[data-theme="night"] .button-outline, body[data-theme="night"] .rating-button, body[data-theme="night"] .quiz-option, body[data-theme="night"] .stat-card, body[data-theme="night"] .empty-state, body[data-theme="night"] .export-table-wrap { background: var(--panel); color: var(--ink); }
 body[data-theme="night"] .search-box { background: #1b2924; }
+body[data-theme="night"] .loop-review-fields input { background: var(--panel); color: var(--ink); color-scheme: dark; }
+body[data-theme="night"] .loop-review-fields input::-webkit-datetime-edit,
+body[data-theme="night"] .loop-review-fields input::-webkit-datetime-edit-fields-wrapper,
+body[data-theme="night"] .loop-review-fields input::-webkit-datetime-edit-text,
+body[data-theme="night"] .loop-review-fields input::-webkit-datetime-edit-month-field,
+body[data-theme="night"] .loop-review-fields input::-webkit-datetime-edit-day-field,
+body[data-theme="night"] .loop-review-fields input::-webkit-datetime-edit-year-field,
+body[data-theme="night"] .loop-review-fields input::-webkit-datetime-edit-hour-field,
+body[data-theme="night"] .loop-review-fields input::-webkit-datetime-edit-minute-field,
+body[data-theme="night"] .loop-review-fields input::-webkit-datetime-edit-ampm-field { color: var(--ink); }
+body[data-theme="night"] .loop-review-fields input::-webkit-calendar-picker-indicator { filter: invert(1); opacity: .85; }
 body[data-theme="night"] .progress-track { background: #30403a; }
 body[data-theme="night"] .export-table th { background: #293832; }
 body[data-theme="night"] .mistake-row:hover { background: var(--green-pale); }
