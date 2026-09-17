@@ -64,7 +64,18 @@
             <button class="mode-button active" data-mode="learn" role="tab">学习</button>
             <button class="mode-button" data-mode="quiz" role="tab">测验</button>
             <button class="mode-button" data-mode="review" role="tab">复习</button>
+            <button class="mode-button" data-mode="loop-review" role="tab">循环复习</button>
           </div>
+        </section>
+
+        <section id="loop-review-controls" class="side-section loop-review-controls is-hidden">
+          <div class="section-kicker">循环复习范围</div>
+          <div class="loop-review-fields">
+            <label><span>开始时间</span><input id="loop-review-start" type="datetime-local"></label>
+            <label><span>结束时间</span><input id="loop-review-end" type="datetime-local"></label>
+          </div>
+          <button id="start-loop-review" class="button button-primary" type="button">开始循环复习</button>
+          <p id="loop-review-status">选择时间段后，反复训练其中标记为“模糊”或“不认识”的词。</p>
         </section>
 
         <section class="side-section">
@@ -125,7 +136,14 @@
             </div>
           </div>
           <div id="quiz-options" class="quiz-options is-hidden"></div>
-          <div id="empty-state" class="empty-state is-hidden"><div class="empty-icon">✓</div><h3>这一轮完成了</h3><p>换一个词库范围，或进入复习模式继续巩固。</p></div>
+          <div id="empty-state" class="empty-state is-hidden"><div class="empty-icon">✓</div><h3 id="empty-title">这一轮完成了</h3><p id="empty-description">换一个词库范围，或进入复习模式继续巩固。</p></div>
+        </section>
+
+        <section class="stats-grid">
+          <div class="stat-card"><span>今日已学</span><strong id="stat-learned">0</strong><small>个词</small></div>
+          <div class="stat-card"><span>待复习</span><strong id="stat-due">0</strong><small>个词</small></div>
+          <div class="stat-card"><span>掌握率</span><strong id="stat-accuracy">0%</strong><small>基于已评分词条</small></div>
+          <div class="stat-card"><span>当前词库</span><strong id="stat-total">0</strong><small>个词</small></div>
         </section>
 
         <section class="mistakes-section">
@@ -134,13 +152,6 @@
             <span id="mistake-count">0 题</span>
           </div>
           <div id="mistake-list" class="mistake-list"><div class="result-row"><span class="result-meaning">还没有测验错题</span></div></div>
-        </section>
-
-        <section class="stats-grid">
-          <div class="stat-card"><span>今日已学</span><strong id="stat-learned">0</strong><small>个词</small></div>
-          <div class="stat-card"><span>待复习</span><strong id="stat-due">0</strong><small>个词</small></div>
-          <div class="stat-card"><span>掌握率</span><strong id="stat-accuracy">0%</strong><small>基于已评分词条</small></div>
-          <div class="stat-card"><span>当前词库</span><strong id="stat-total">0</strong><small>个词</small></div>
         </section>
 
         <section class="lookup-section">
