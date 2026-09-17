@@ -35,7 +35,9 @@ const WEIGHT_PRESETS = {
   sat: { cet6: 10, postgrad: 10, toefl: 10, sat: 70 }
 };
 const EXPORT_PAGE_SIZE = 10;
-const state = { data: {}, phonetics: {}, selected: ["cet6", "postgrad", "toefl", "sat"], mode: "learn", direction: loadDirection(), theme: loadTheme(), weights: loadWeights(), customWeights: loadCustomWeights(), weightPreset: "custom", weightAnimation: null, queue: [], position: 0, loopReviewWords: [], revealed: false, quizAnswered: false, currentRated: false, quizAdvanceTimer: null, animateCard: false, search: "", exportQuery: "", exportPage: 1, progress: loadProgress(), events: loadEvents(), quizMistakes: loadQuizMistakes(), dailyTarget: loadDailyTarget() };
+const state = { data: {}, phonetics: {}, selected: ["cet6", "postgrad", "toefl", "sat"], selectedWords: [], selectedWordByKey: new Map(), selectedWordByWord: new Map(), mode: "learn", direction: loadDirection(), theme: loadTheme(), weights: loadWeights(), customWeights: loadCustomWeights(), weightPreset: "custom", weightAnimation: null, queue: [], position: 0, loopReviewWords: [], revealed: false, quizAnswered: false, currentRated: false, quizAdvanceTimer: null, animateCard: false, search: "", exportQuery: "", exportPage: 1, progress: loadProgress(), events: loadEvents(), quizMistakes: loadQuizMistakes(), dailyTarget: loadDailyTarget() };
+let postRatingRefreshFrame = null;
+let postRatingRefreshTimer = null;
 
 function loadProgress() { try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {}; } catch { return {}; } }
 function loadEvents() { try { const events = JSON.parse(localStorage.getItem(EVENTS_KEY)); return Array.isArray(events) ? events : []; } catch { return []; } }
@@ -110,10 +112,17 @@ async function importLearningData(file) {
     document.querySelectorAll("[data-mode]").forEach(button => button.classList.toggle("active", button.dataset.mode === state.mode));
     setText("mode-title", modeTitle(state.mode)); syncLoopReviewControls();
     state.queue = []; state.position = 0; state.revealed = false; state.quizAnswered = false; state.currentRated = false; state.exportPage = 1; state.exportQuery = ""; document.getElementById("export-search").value = "";
-    applyDailyTarget(state.dailyTarget); syncDirectionButtons(); syncTheme(); syncWeightControls(); setDefaultLoopReviewRange(); refreshQueue(); updateStats(); renderResults(); renderQuizMistakes(); renderExportPreview(); setDataBackupStatus(`已导入 ${Object.keys(state.progress).length} 个词条和 ${state.events.length} 条记录`);
+    rebuildSelectedWordIndex(); applyDailyTarget(state.dailyTarget); syncDirectionButtons(); syncTheme(); syncWeightControls(); setDefaultLoopReviewRange(); refreshQueue(); updateStats(); renderResults(); renderQuizMistakes(); renderExportPreview(); setDataBackupStatus(`已导入 ${Object.keys(state.progress).length} 个词条和 ${state.events.length} 条记录`);
   } catch (error) { setDataBackupStatus(error.message || "导入失败，请选择 ELP 导出的 JSON 文件", false); }
 }
-function allSelectedWords() { return state.selected.flatMap(id => (state.data[id] || []).map(entry => ({ ...entry, source: id }))); }
+function rebuildSelectedWordIndex() {
+  state.selectedWords = state.selected.flatMap(id => (state.data[id] || []).map(entry => ({ ...entry, source: id })));
+  state.selectedWordByKey = new Map(state.selectedWords.map(word => [`${word.source}:${word.word}`, word]));
+  state.selectedWordByWord = new Map();
+  state.selectedWords.forEach(word => { if (!state.selectedWordByWord.has(word.word)) state.selectedWordByWord.set(word.word, word); });
+}
+function allSelectedWords() { return state.selectedWords; }
+function selectedWordFor(word, source = "") { return state.selectedWordByKey.get(`${source}:${word}`) || state.selectedWordByWord.get(word); }
 function currentWord() { return state.queue[state.position]; }
 function modeTitle(mode) { return mode === "learn" ? "主动学习" : mode === "quiz" ? "快速测验" : mode === LOOP_REVIEW_MODE ? "循环复习" : "间隔复习"; }
 function quizMistakeKey(word) { return `${word.source}:${word.word}`; }
@@ -128,15 +137,14 @@ function recordQuizMistake(word) {
 function renderQuizMistakes() {
   const list = document.getElementById("mistake-list");
   if (!list) return;
-  const selectedWords = allSelectedWords();
   const rows = Object.values(state.quizMistakes).map(item => {
-    const word = selectedWords.find(candidate => candidate.word === item.word && candidate.source === item.source);
+    const word = selectedWordFor(item.word, item.source);
     return word ? { ...item, wordData: word } : null;
   }).filter(Boolean).sort((a, b) => (b.lastWrongAt || 0) - (a.lastWrongAt || 0));
   setText("mistake-count", `${rows.length} 题`);
   list.innerHTML = rows.length ? rows.map(item => `<button class="mistake-row" type="button" data-mistake-word="${escapeHtml(item.word)}" data-mistake-source="${escapeHtml(item.source)}"><span class="mistake-word">${escapeHtml(item.word)}</span><span class="mistake-meaning">${escapeHtml(meanings(item.wordData).join("；") || "暂无释义")}</span><span class="mistake-meta">答错 ${item.count} 次</span></button>`).join("") : "<div class='result-row'><span class='result-meaning'>还没有测验错题</span></div>";
   list.querySelectorAll(".mistake-row").forEach(button => button.addEventListener("click", () => {
-    const match = selectedWords.find(item => item.word === button.dataset.mistakeWord && item.source === button.dataset.mistakeSource);
+    const match = selectedWordFor(button.dataset.mistakeWord, button.dataset.mistakeSource);
     if (!match) return;
     state.mode = "learn";
     document.querySelectorAll("[data-mode]").forEach(item => item.classList.toggle("active", item.dataset.mode === state.mode));
@@ -161,10 +169,9 @@ function loopReviewCandidates() {
   const start = new Date(startValue || "").getTime();
   const end = new Date(endValue || "").getTime();
   if (!startValue || !endValue || Number.isNaN(start) || Number.isNaN(end) || start > end) return { valid: false, words: [] };
-  const selectedWords = allSelectedWords();
   const candidates = new Map();
   state.events.filter(event => event.timestamp >= start && event.timestamp <= end && ["hard", "mid"].includes(event.rating)).forEach(event => {
-    const word = selectedWords.find(item => item.word === event.word && event.source && item.source === event.source) || selectedWords.find(item => item.word === event.word);
+    const word = selectedWordFor(event.word, event.source);
     if (word) candidates.set(`${word.source}:${word.word}`, word);
   });
   return { valid: true, words: [...candidates.values()] };
@@ -206,6 +213,18 @@ function markProgress(word, rating) {
   saveProgress();
   saveEvents();
 }
+function schedulePostRatingRefresh() {
+  if (postRatingRefreshFrame !== null || postRatingRefreshTimer !== null) return;
+  // Let the new card paint before refreshing the lower, non-critical panels.
+  postRatingRefreshFrame = requestAnimationFrame(() => {
+    postRatingRefreshFrame = null;
+    postRatingRefreshTimer = window.setTimeout(() => {
+      postRatingRefreshTimer = null;
+      updateStats();
+      renderExportPreview();
+    }, 0);
+  });
+}
 function shuffle(items) { const result = [...items]; for (let index = result.length - 1; index > 0; index -= 1) { const randomIndex = Math.floor(Math.random() * (index + 1)); [result[index], result[randomIndex]] = [result[randomIndex], result[index]]; } return result; }
 function setText(id, value) { document.getElementById(id).textContent = value; }
 function show(id, visible = true) { document.getElementById(id).classList.toggle("is-hidden", !visible); }
@@ -225,6 +244,7 @@ function saveCurrentCustomWeights() { cancelWeightAnimation(); state.customWeigh
 function updateLibraryCounts() { document.querySelectorAll("[data-library]").forEach(input => { const count = input.closest(".library-option")?.querySelector("small"); if (count) count.textContent = (state.data[input.dataset.library] || []).length.toLocaleString(); }); }
 
 function initialiseLoadedData() {
+  rebuildSelectedWordIndex();
   state.weightPreset = state.customWeights && Object.keys(LIBRARIES).every(id => state.weights[id] === state.customWeights[id]) ? "custom" : (matchingWeightPreset(state.weights) || "custom");
   updateLibraryCounts(); applyDailyTarget(state.dailyTarget); syncDirectionButtons(); syncTheme(); syncWeightControls(); setDefaultLoopReviewRange(); syncLoopReviewControls();
   if (!document.getElementById("export-start").value) setDefaultExportRange();
@@ -241,6 +261,7 @@ async function loadSupplementData() {
     } catch (error) { console.warn(`Optional dictionary supplement unavailable: ${file}`, error); }
   }
   try { await loadPhonetics(); } catch (error) { console.warn("Optional phonetics unavailable", error); }
+  rebuildSelectedWordIndex();
   setStatus("词库已就绪");
   setDefaultLoopReviewRange(); syncLoopReviewControls(); refreshQueue(); updateStats(); renderResults(); renderQuizMistakes(); renderExportPreview(); renderCard();
 }
@@ -347,24 +368,24 @@ function renderQuiz(answer) {
   setText("word", state.direction === "zh-en" ? (meanings(answer).join("；") || "暂无释义") : answer.word); setText("word-source", directionLabel()); const pool = allSelectedWords().filter(item => item.word !== answer.word); const options = shuffle([answer, ...shuffle(pool).slice(0, 3)]); document.getElementById("quiz-options").innerHTML = options.map((option, index) => `<button class="quiz-option" data-answer="${escapeHtml(option.word)}"><b>${String.fromCharCode(65 + index)}</b>&nbsp; ${escapeHtml(state.direction === "zh-en" ? option.word : (meanings(option).join("；") || ""))}</button>`).join("");
   document.querySelectorAll(".quiz-option").forEach(button => button.addEventListener("click", () => answerQuiz(button, answer)));
 }
-function answerQuiz(button, answer) { if (state.quizAnswered) return; state.quizAnswered = true; const correct = button.dataset.answer === answer.word; document.querySelectorAll(".quiz-option").forEach(item => { if (item.dataset.answer === answer.word) item.classList.add("correct"); }); if (!correct) { button.classList.add("wrong"); recordQuizMistake(answer); } markProgress(answer, correct ? "easy" : "hard"); const correctAnswer = state.direction === "zh-en" ? answer.word : meanings(answer).join("；"); const hint = document.getElementById("answer-hint"); hint.classList.remove("is-correct", "is-wrong"); hint.classList.add(correct ? "is-correct" : "is-wrong"); setText("answer-hint", correct ? "回答正确，即将进入下一题" : `正确答案：${correctAnswer}，即将进入下一题`); show("answer-hint"); updateStats(); renderExportPreview(); state.quizAdvanceTimer = setTimeout(() => { state.quizAdvanceTimer = null; if (state.quizAnswered) next(); }, 900); }
+function answerQuiz(button, answer) { if (state.quizAnswered) return; state.quizAnswered = true; const correct = button.dataset.answer === answer.word; document.querySelectorAll(".quiz-option").forEach(item => { if (item.dataset.answer === answer.word) item.classList.add("correct"); }); if (!correct) { button.classList.add("wrong"); recordQuizMistake(answer); } markProgress(answer, correct ? "easy" : "hard"); const correctAnswer = state.direction === "zh-en" ? answer.word : meanings(answer).join("；"); const hint = document.getElementById("answer-hint"); hint.classList.remove("is-correct", "is-wrong"); hint.classList.add(correct ? "is-correct" : "is-wrong"); setText("answer-hint", correct ? "回答正确，即将进入下一题" : `正确答案：${correctAnswer}，即将进入下一题`); show("answer-hint"); schedulePostRatingRefresh(); state.quizAdvanceTimer = setTimeout(() => { state.quizAdvanceTimer = null; if (state.quizAnswered) next(); }, 900); }
 function centerStudyPanel() { document.getElementById("study-panel")?.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" }); }
 function centerStudyPanelAfterChange() { requestAnimationFrame(() => { centerStudyPanel(); scheduleCardFit(); window.setTimeout(scheduleCardFit, 360); }); }
-function next() { if (state.quizAdvanceTimer) { clearTimeout(state.quizAdvanceTimer); state.quizAdvanceTimer = null; } if (state.mode !== "quiz" && currentWord() && !state.currentRated) { setText("answer-hint", "请先选择掌握程度（不认识 / 模糊 / 认识）"); show("answer-hint"); return; } if (state.mode === LOOP_REVIEW_MODE) { if (state.position < state.queue.length - 1) { state.position += 1; } else { state.queue = shuffle(state.loopReviewWords); state.position = 0; } state.revealed = false; state.quizAnswered = false; state.currentRated = false; state.animateCard = true; renderCard(); centerStudyPanelAfterChange(); return; } if (state.position < state.queue.length - 1) { state.position += 1; state.revealed = false; state.quizAnswered = false; state.currentRated = false; state.animateCard = true; renderCard(); centerStudyPanelAfterChange(); } else { state.queue = []; renderCard(); updateStats(); } }
+function next() { if (state.quizAdvanceTimer) { clearTimeout(state.quizAdvanceTimer); state.quizAdvanceTimer = null; } if (state.mode !== "quiz" && currentWord() && !state.currentRated) { setText("answer-hint", "请先选择掌握程度（不认识 / 模糊 / 认识）"); show("answer-hint"); return; } if (state.mode === LOOP_REVIEW_MODE) { if (state.position < state.queue.length - 1) { state.position += 1; } else { state.queue = shuffle(state.loopReviewWords); state.position = 0; } state.revealed = false; state.quizAnswered = false; state.currentRated = false; state.animateCard = true; renderCard(); centerStudyPanelAfterChange(); return; } if (state.position < state.queue.length - 1) { state.position += 1; state.revealed = false; state.quizAnswered = false; state.currentRated = false; state.animateCard = true; renderCard(); centerStudyPanelAfterChange(); } else { state.queue = []; renderCard(); } }
 function reveal() { state.revealed = true; renderCard(); const definition = document.getElementById("definition"); definition.classList.remove("definition-flash"); requestAnimationFrame(() => { definition.classList.add("definition-flash"); centerStudyPanel(); scheduleCardFit(); window.setTimeout(scheduleCardFit, 360); }); }
-function updateStats() { const words = allSelectedWords(); const entries = Object.values(state.progress); const due = words.filter(w => progressFor(w.word).due && progressFor(w.word).due <= Date.now()).length; const learned = todayLearnedCount(); const scored = entries.reduce((sum, p) => sum + p.correct + p.wrong, 0); const correct = entries.reduce((sum, p) => sum + p.correct, 0); setText("stat-learned", learned); setText("stat-due", due); setText("stat-accuracy", scored ? `${Math.round(correct / scored * 100)}%` : "0%"); setText("stat-total", words.length.toLocaleString()); const today = Math.min(learned, state.dailyTarget); setText("daily-count", today); setText("daily-target-label", state.dailyTarget); document.getElementById("daily-progress").style.width = `${Math.min(learned / state.dailyTarget * 100, 100)}%`; }
-function renderResults() { const list = document.getElementById("result-list"); const query = state.search.trim().toLowerCase(); if (!query) { list.innerHTML = "<div class='result-row'><span class='result-meaning'>输入单词或中文释义开始查找</span></div>"; setText("result-count", ""); return; } const hits = allSelectedWords().filter(w => w.word.toLowerCase().includes(query) || meanings(w).some(m => m.toLowerCase().includes(query))).slice(0, 12); setText("result-count", `${hits.length} 条`); list.innerHTML = hits.length ? hits.map(w => `<button class="result-row" data-word="${escapeHtml(w.word)}"><span class="result-word">${escapeHtml(w.word)}</span><span class="result-meaning">${escapeHtml(meanings(w).join("；"))}</span><span class="result-source">${LIBRARIES[w.source].label}</span></button>`).join("") : "<div class='result-row'><span class='result-meaning'>没有找到匹配词条</span></div>"; list.querySelectorAll("button").forEach(button => button.addEventListener("click", () => { const match = allSelectedWords().find(item => item.word === button.dataset.word); if (match) { state.queue = [match]; state.position = 0; state.revealed = true; state.quizAnswered = false; state.currentRated = false; renderCard(); } })); }
+function updateStats() { const words = allSelectedWords(); const entries = Object.values(state.progress); const now = Date.now(); const due = words.filter(w => { const progress = state.progress[w.word]; return progress?.due && progress.due <= now; }).length; const learned = todayLearnedCount(); const scored = entries.reduce((sum, p) => sum + p.correct + p.wrong, 0); const correct = entries.reduce((sum, p) => sum + p.correct, 0); setText("stat-learned", learned); setText("stat-due", due); setText("stat-accuracy", scored ? `${Math.round(correct / scored * 100)}%` : "0%"); setText("stat-total", words.length.toLocaleString()); const today = Math.min(learned, state.dailyTarget); setText("daily-count", today); setText("daily-target-label", state.dailyTarget); document.getElementById("daily-progress").style.width = `${Math.min(learned / state.dailyTarget * 100, 100)}%`; }
+function renderResults() { const list = document.getElementById("result-list"); const query = state.search.trim().toLowerCase(); if (!query) { list.innerHTML = "<div class='result-row'><span class='result-meaning'>输入单词或中文释义开始查找</span></div>"; setText("result-count", ""); return; } const hits = allSelectedWords().filter(w => w.word.toLowerCase().includes(query) || meanings(w).some(m => m.toLowerCase().includes(query))).slice(0, 12); setText("result-count", `${hits.length} 条`); list.innerHTML = hits.length ? hits.map(w => `<button class="result-row" data-word="${escapeHtml(w.word)}"><span class="result-word">${escapeHtml(w.word)}</span><span class="result-meaning">${escapeHtml(meanings(w).join("；"))}</span><span class="result-source">${LIBRARIES[w.source].label}</span></button>`).join("") : "<div class='result-row'><span class='result-meaning'>没有找到匹配词条</span></div>"; list.querySelectorAll("button").forEach(button => button.addEventListener("click", () => { const match = selectedWordFor(button.dataset.word); if (match) { state.queue = [match]; state.position = 0; state.revealed = true; state.quizAnswered = false; state.currentRated = false; renderCard(); } })); }
 function escapeHtml(value) { return String(value).replace(/[&<>\"]/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\\": "&#92;", '"': "&quot;" }[char])); }
 
 function localDateTimeValue(date) { const pad = value => String(value).padStart(2, "0"); return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`; }
 function setDefaultExportRange() { const now = new Date(); const start = new Date(now); start.setHours(0, 0, 0, 0); document.getElementById("export-start").value = localDateTimeValue(start); document.getElementById("export-end").value = localDateTimeValue(now); }
 function exportEvents() { const startValue = document.getElementById("export-start").value; const endValue = document.getElementById("export-end").value; const start = new Date(startValue).getTime(); const end = new Date(endValue).getTime(); if (!startValue || !endValue || Number.isNaN(start) || Number.isNaN(end) || start > end) return []; return state.events.filter(event => event.timestamp >= start && event.timestamp <= end).sort((a, b) => a.timestamp - b.timestamp); }
 function ratingLabel(rating) { return ({ easy: "认识", mid: "模糊", hard: "不认识", skip: "跳过" })[rating] || rating; }
-function eventRows() { const byWord = new Map(); exportEvents().forEach(event => { const word = allSelectedWords().find(item => item.word === event.word && item.source === event.source) || allSelectedWords().find(item => item.word === event.word); if (word) byWord.set(word.word, { word, rating: event.rating, timestamp: event.timestamp }); }); return [...byWord.values()]; }
+function eventRows(events = exportEvents()) { const byWord = new Map(); events.forEach(event => { const word = selectedWordFor(event.word, event.source); if (word) byWord.set(word.word, { word, rating: event.rating, timestamp: event.timestamp }); }); return [...byWord.values()]; }
 function rowData(item) { const phrases = (item.word.phrases || []).map(phrase => `${phrase.phrase}：${phrase.translation}`); return { word: item.word.word, rating: ratingLabel(item.rating), meanings: meanings(item.word).join("；"), phrases: phrases.join("；") || "—" }; }
 function filteredExportRows(rows) { const query = state.exportQuery.trim().toLowerCase(); if (!query) return rows; return rows.filter(item => { const row = rowData(item); return [row.word, row.meanings, row.phrases].join(" ").toLowerCase().includes(query); }); }
 function renderExportPreview() {
-  const events = exportEvents(); const rows = eventRows(); const visibleRows = filteredExportRows(rows); const totalPages = Math.ceil(visibleRows.length / EXPORT_PAGE_SIZE); state.exportPage = totalPages ? Math.min(Math.max(1, state.exportPage), totalPages) : 1; const pageStart = (state.exportPage - 1) * EXPORT_PAGE_SIZE; const pageRows = visibleRows.slice(pageStart, pageStart + EXPORT_PAGE_SIZE);
+  const events = exportEvents(); const rows = eventRows(events); const visibleRows = filteredExportRows(rows); const totalPages = Math.ceil(visibleRows.length / EXPORT_PAGE_SIZE); state.exportPage = totalPages ? Math.min(Math.max(1, state.exportPage), totalPages) : 1; const pageStart = (state.exportPage - 1) * EXPORT_PAGE_SIZE; const pageRows = visibleRows.slice(pageStart, pageStart + EXPORT_PAGE_SIZE);
   setText("export-summary", state.exportQuery.trim() ? `${events.length} 次学习，${visibleRows.length} 个匹配词` : `${events.length} 次学习，${rows.length} 个词`);
   const preview = document.getElementById("export-preview"); preview.innerHTML = pageRows.length ? pageRows.map(item => { const row = rowData(item); return `<tr><td>${escapeHtml(row.word)}</td><td>${escapeHtml(row.rating)}</td><td>${escapeHtml(row.meanings)}</td><td>${escapeHtml(row.phrases)}</td></tr>`; }).join("") : "<tr><td colspan=\"4\">所选条件下没有学习记录</td></tr>";
   setText("export-page-info", totalPages ? `第 ${state.exportPage} / ${totalPages} 页 · 每页 ${EXPORT_PAGE_SIZE} 条` : "第 0 / 0 页"); const pageInput = document.getElementById("export-page-input"); pageInput.value = String(state.exportPage); pageInput.max = String(Math.max(1, totalPages)); document.getElementById("export-prev").disabled = !totalPages || state.exportPage <= 1; document.getElementById("export-next").disabled = !totalPages || state.exportPage >= totalPages;
@@ -373,7 +394,7 @@ function csvCell(value) { return `"${String(value).replace(/"/g, '""')}"`; }
 function exportCsv() { const rows = filteredExportRows(eventRows()).map(rowData); if (!rows.length) { setStatus("当前筛选范围没有记录", false); return; } const header = ["词汇", "掌握程度", "释义", "常用短语"]; const content = String.fromCharCode(0xfeff) + [header, ...rows.map(row => [row.word, row.rating, row.meanings, row.phrases])].map(row => row.map(csvCell).join(",")).join(String.fromCharCode(13, 10)); const blob = new Blob([content], { type: "text/csv;charset=utf-8" }); const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = `ELP-学习词汇-${todayKey()}.csv`; link.click(); URL.revokeObjectURL(url); setStatus(`已导出 ${rows.length} 个词`); }
 function setExportPage(page) { const totalPages = Math.ceil(filteredExportRows(eventRows()).length / EXPORT_PAGE_SIZE); state.exportPage = totalPages ? Math.min(Math.max(1, Math.round(Number(page) || 1)), totalPages) : 1; renderExportPreview(); }
 
-document.querySelectorAll("[data-library]").forEach(input => input.addEventListener("change", () => { state.selected = [...document.querySelectorAll("[data-library]:checked")].map(item => item.dataset.library); syncWeightControls(); refreshQueue(); updateStats(); renderResults(); renderQuizMistakes(); }));
+document.querySelectorAll("[data-library]").forEach(input => input.addEventListener("change", () => { state.selected = [...document.querySelectorAll("[data-library]:checked")].map(item => item.dataset.library); rebuildSelectedWordIndex(); syncWeightControls(); refreshQueue(); updateStats(); renderResults(); renderQuizMistakes(); }));
 document.querySelectorAll("[data-weight-library]").forEach(input => input.addEventListener("input", event => { cancelWeightAnimation(); state.weights[event.target.dataset.weightLibrary] = Number(event.target.value); state.weightPreset = "custom"; syncWeightControls(); }));
 document.querySelectorAll("[data-weight-library]").forEach(input => input.addEventListener("change", () => refreshQueue()));
 document.querySelectorAll("[data-preset]").forEach(button => button.addEventListener("click", () => applyWeightPreset(button.dataset.preset)));
@@ -389,11 +410,11 @@ document.getElementById("theme-toggle").addEventListener("click", () => { state.
 document.getElementById("export-learning-data").addEventListener("click", exportLearningData);
 document.getElementById("import-learning-data").addEventListener("click", () => document.getElementById("learning-data-file").click());
 document.getElementById("learning-data-file").addEventListener("change", event => { const file = event.target.files?.[0]; importLearningData(file); event.target.value = ""; });
-document.getElementById("reveal-button").addEventListener("click", reveal); document.querySelectorAll("[data-rating]").forEach(button => button.addEventListener("click", () => { markProgress(currentWord(), button.dataset.rating); next(); updateStats(); renderExportPreview(); }));
+document.getElementById("reveal-button").addEventListener("click", reveal); document.querySelectorAll("[data-rating]").forEach(button => button.addEventListener("click", () => { markProgress(currentWord(), button.dataset.rating); next(); schedulePostRatingRefresh(); }));
 document.getElementById("search-input").addEventListener("input", event => { state.search = event.target.value; renderResults(); });
 document.getElementById("export-refresh").addEventListener("click", () => { state.exportPage = 1; renderExportPreview(); }); document.getElementById("export-csv").addEventListener("click", exportCsv); document.getElementById("export-start").addEventListener("change", () => { state.exportPage = 1; renderExportPreview(); }); document.getElementById("export-end").addEventListener("change", () => { state.exportPage = 1; renderExportPreview(); }); document.getElementById("export-search").addEventListener("input", event => { state.exportQuery = event.target.value; state.exportPage = 1; renderExportPreview(); }); document.getElementById("export-prev").addEventListener("click", () => setExportPage(state.exportPage - 1)); document.getElementById("export-next").addEventListener("click", () => setExportPage(state.exportPage + 1)); document.getElementById("export-page-go").addEventListener("click", () => setExportPage(document.getElementById("export-page-input").value)); document.getElementById("export-page-input").addEventListener("keydown", event => { if (event.key === "Enter") setExportPage(event.target.value); });
 function clearLearningData() { if (!confirm("确定清空本机学习记录吗？此操作不可撤销，建议先导出学习数据。")) return; state.progress = {}; state.events = []; state.quizMistakes = {}; saveProgress(); saveEvents(); saveQuizMistakes(); refreshQueue(); updateStats(); renderQuizMistakes(); renderExportPreview(); setDataBackupStatus("学习记录已清空"); }
 document.getElementById("clear-learning-data").addEventListener("click", clearLearningData);
-document.addEventListener("keydown", event => { if (event.target.matches("input")) return; if (event.code === "Space") { event.preventDefault(); if (!state.revealed) reveal(); } if (event.key === "Enter" && state.revealed) next(); if (state.revealed && state.mode !== "quiz" && ["1", "2", "3"].includes(event.key)) { markProgress(currentWord(), ({ "1": "hard", "2": "mid", "3": "easy" })[event.key]); next(); updateStats(); renderExportPreview(); } });
+document.addEventListener("keydown", event => { if (event.target.matches("input")) return; if (event.code === "Space") { event.preventDefault(); if (!state.revealed) reveal(); } if (event.key === "Enter" && state.revealed) next(); if (state.revealed && state.mode !== "quiz" && ["1", "2", "3"].includes(event.key)) { markProgress(currentWord(), ({ "1": "hard", "2": "mid", "3": "easy" })[event.key]); next(); schedulePostRatingRefresh(); } });
 window.addEventListener("resize", scheduleCardFit);
 loadData();
