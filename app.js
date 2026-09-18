@@ -35,7 +35,7 @@ const WEIGHT_PRESETS = {
   sat: { cet6: 10, postgrad: 10, toefl: 10, sat: 70 }
 };
 const EXPORT_PAGE_SIZE = 10;
-const state = { data: {}, phonetics: {}, selected: ["cet6", "postgrad", "toefl", "sat"], selectedWords: [], selectedWordByKey: new Map(), selectedWordByWord: new Map(), mode: "learn", direction: loadDirection(), theme: loadTheme(), weights: loadWeights(), customWeights: loadCustomWeights(), weightPreset: "custom", weightAnimation: null, queue: [], position: 0, loopReviewWords: [], loopReviewQueue: [], loopReviewPosition: 0, loopReviewReviewedCount: 0, loopReviewActive: false, loopReviewRevealed: false, loopReviewQuizAnswered: false, loopReviewCurrentRated: false, revealed: false, quizAnswered: false, currentRated: false, quizAdvanceTimer: null, animateCard: false, search: "", exportQuery: "", exportPage: 1, progress: loadProgress(), events: loadEvents(), quizMistakes: loadQuizMistakes(), dailyTarget: loadDailyTarget() };
+const state = { data: {}, phonetics: {}, selected: ["cet6", "postgrad", "toefl", "sat"], selectedWords: [], selectedWordByKey: new Map(), selectedWordByWord: new Map(), mode: "learn", direction: loadDirection(), theme: loadTheme(), weights: loadWeights(), customWeights: loadCustomWeights(), weightPreset: "custom", weightAnimation: null, queue: [], position: 0, loopReviewWords: [], loopReviewRangeTouched: false, loopReviewQueue: [], loopReviewPosition: 0, loopReviewReviewedCount: 0, loopReviewActive: false, loopReviewRevealed: false, loopReviewQuizAnswered: false, loopReviewCurrentRated: false, revealed: false, quizAnswered: false, currentRated: false, quizAdvanceTimer: null, animateCard: false, search: "", exportQuery: "", exportPage: 1, progress: loadProgress(), events: loadEvents(), quizMistakes: loadQuizMistakes(), dailyTarget: loadDailyTarget() };
 let postRatingRefreshFrame = null;
 let postRatingRefreshTimer = null;
 
@@ -152,15 +152,17 @@ function renderQuizMistakes() {
     state.queue = [match]; state.position = 0; state.revealed = true; state.quizAnswered = false; state.currentRated = false; renderCard(); centerStudyPanel();
   }));
 }
-function setDefaultLoopReviewRange() {
+function setDefaultLoopReviewRange({ refreshEnd = false } = {}) {
   const startInput = document.getElementById("loop-review-start");
   const endInput = document.getElementById("loop-review-end");
-  if (!startInput || !endInput || (startInput.value && endInput.value)) return;
+  if (!startInput || !endInput) return;
   const end = new Date();
-  const start = new Date(end);
-  start.setDate(start.getDate() - 7);
-  startInput.value = localDateTimeValue(start);
-  endInput.value = localDateTimeValue(end);
+  if (!startInput.value) {
+    const start = new Date(end);
+    start.setDate(start.getDate() - 7);
+    startInput.value = localDateTimeValue(start);
+  }
+  if (!endInput.value || (refreshEnd && !state.loopReviewRangeTouched)) endInput.value = localDateTimeValue(end);
 }
 function syncLoopReviewControls() { show("loop-review-controls", state.mode === LOOP_REVIEW_MODE); }
 function saveLoopReviewSession() {
@@ -195,6 +197,7 @@ function loopReviewCandidates() {
   return { valid: true, words: [...candidates.values()] };
 }
 function applyLoopReviewRange() {
+  setDefaultLoopReviewRange({ refreshEnd: true });
   const result = loopReviewCandidates();
   state.loopReviewWords = result.words;
   state.loopReviewQueue = shuffle(result.words);
@@ -425,8 +428,8 @@ document.querySelectorAll("[data-direction]").forEach(button => button.addEventL
 function commitDailyTarget(event) { applyDailyTarget(event.target.value); refreshQueue(); updateStats(); }
 document.getElementById("daily-target").addEventListener("change", commitDailyTarget); document.getElementById("daily-target").addEventListener("blur", commitDailyTarget);
 document.getElementById("start-loop-review").addEventListener("click", applyLoopReviewRange);
-document.getElementById("loop-review-start").addEventListener("change", () => setText("loop-review-status", "时间范围已修改，请点击“开始循环复习”。"));
-document.getElementById("loop-review-end").addEventListener("change", () => setText("loop-review-status", "时间范围已修改，请点击“开始循环复习”。"));
+function markLoopReviewRangeTouched() { state.loopReviewRangeTouched = true; setText("loop-review-status", "时间范围已修改，请点击“确定时间范围并开始”。"); }
+["input", "change"].forEach(eventName => { document.getElementById("loop-review-start").addEventListener(eventName, markLoopReviewRangeTouched); document.getElementById("loop-review-end").addEventListener(eventName, markLoopReviewRangeTouched); });
 document.getElementById("theme-toggle").addEventListener("click", () => { state.theme = state.theme === "night" ? "day" : "night"; saveTheme(); syncTheme(); });
 document.getElementById("export-learning-data").addEventListener("click", exportLearningData);
 document.getElementById("import-learning-data").addEventListener("click", () => document.getElementById("learning-data-file").click());
