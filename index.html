@@ -71,12 +71,24 @@
         <section id="loop-review-controls" class="side-section loop-review-controls is-hidden">
           <div class="section-kicker">循环复习范围</div>
           <div class="loop-review-fields">
-            <label><span>开始时间</span><input id="loop-review-start" type="datetime-local"></label>
-            <label><span>结束时间</span><input id="loop-review-end" type="datetime-local"></label>
+            <label><span>开始时间</span><button class="datetime-field" type="button" data-datetime-target="loop-review-start"><span data-datetime-display="loop-review-start">选择日期和时间</span><small>编辑</small></button><input id="loop-review-start" type="hidden"></label>
+            <label><span>结束时间</span><button class="datetime-field" type="button" data-datetime-target="loop-review-end"><span data-datetime-display="loop-review-end">选择日期和时间</span><small>编辑</small></button><input id="loop-review-end" type="hidden"></label>
           </div>
           <button id="start-loop-review" class="button button-primary" type="button">确定时间范围并开始</button>
           <p id="loop-review-status">选择时间段后，反复训练其中标记为“模糊”或“不认识”的词。</p>
         </section>
+
+        <dialog id="loop-review-datetime-dialog" class="datetime-dialog">
+          <div class="datetime-dialog-inner">
+            <div class="datetime-dialog-heading"><strong id="loop-review-datetime-title">设置时间</strong><button id="loop-review-datetime-close" class="button button-quiet" type="button" aria-label="关闭">×</button></div>
+            <div class="datetime-dialog-fields">
+              <label><span>日期</span><input id="loop-review-date" type="text" inputmode="numeric" placeholder="YYYY-MM-DD" autocomplete="off"></label>
+              <label><span>时间</span><input id="loop-review-time" type="text" inputmode="numeric" placeholder="HH:mm" autocomplete="off"></label>
+            </div>
+            <p id="loop-review-datetime-error" class="datetime-dialog-error" aria-live="polite"></p>
+            <div class="datetime-dialog-actions"><button id="loop-review-datetime-cancel" class="button button-outline" type="button">取消</button><button id="loop-review-datetime-confirm" class="button button-primary" type="button">确定</button></div>
+          </div>
+        </dialog>
 
         <section class="side-section">
           <div class="section-kicker">背诵方向</div>

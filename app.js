@@ -35,7 +35,7 @@ const WEIGHT_PRESETS = {
   sat: { cet6: 10, postgrad: 10, toefl: 10, sat: 70 }
 };
 const EXPORT_PAGE_SIZE = 10;
-const state = { data: {}, phonetics: {}, selected: ["cet6", "postgrad", "toefl", "sat"], selectedWords: [], selectedWordByKey: new Map(), selectedWordByWord: new Map(), mode: "learn", direction: loadDirection(), theme: loadTheme(), weights: loadWeights(), customWeights: loadCustomWeights(), weightPreset: "custom", weightAnimation: null, queue: [], position: 0, loopReviewWords: [], loopReviewRangeTouched: false, loopReviewQueue: [], loopReviewPosition: 0, loopReviewReviewedCount: 0, loopReviewActive: false, loopReviewRevealed: false, loopReviewQuizAnswered: false, loopReviewCurrentRated: false, revealed: false, quizAnswered: false, currentRated: false, quizAdvanceTimer: null, animateCard: false, search: "", exportQuery: "", exportPage: 1, progress: loadProgress(), events: loadEvents(), quizMistakes: loadQuizMistakes(), dailyTarget: loadDailyTarget() };
+const state = { data: {}, phonetics: {}, selected: ["cet6", "postgrad", "toefl", "sat"], selectedWords: [], selectedWordByKey: new Map(), selectedWordByWord: new Map(), mode: "learn", direction: loadDirection(), theme: loadTheme(), weights: loadWeights(), customWeights: loadCustomWeights(), weightPreset: "custom", weightAnimation: null, queue: [], position: 0, loopReviewWords: [], loopReviewRangeTouched: false, activeLoopReviewDateTarget: "", loopReviewQueue: [], loopReviewPosition: 0, loopReviewReviewedCount: 0, loopReviewActive: false, loopReviewRevealed: false, loopReviewQuizAnswered: false, loopReviewCurrentRated: false, revealed: false, quizAnswered: false, currentRated: false, quizAdvanceTimer: null, animateCard: false, search: "", exportQuery: "", exportPage: 1, progress: loadProgress(), events: loadEvents(), quizMistakes: loadQuizMistakes(), dailyTarget: loadDailyTarget() };
 let postRatingRefreshFrame = null;
 let postRatingRefreshTimer = null;
 
@@ -152,6 +152,44 @@ function renderQuizMistakes() {
     state.queue = [match]; state.position = 0; state.revealed = true; state.quizAnswered = false; state.currentRated = false; renderCard(); centerStudyPanel();
   }));
 }
+function syncLoopReviewDateDisplays() {
+  ["loop-review-start", "loop-review-end"].forEach(id => {
+    const value = document.getElementById(id)?.value;
+    const display = document.querySelector(`[data-datetime-display="${id}"]`);
+    if (display) display.textContent = value ? value.replace("T", " ") : "选择日期和时间";
+  });
+}
+function parseLoopReviewDateTime(dateValue, timeValue) {
+  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateValue || "").trim());
+  const timeMatch = /^(\d{2}):(\d{2})$/.exec(String(timeValue || "").trim());
+  if (!dateMatch || !timeMatch) return null;
+  const result = new Date(Number(dateMatch[1]), Number(dateMatch[2]) - 1, Number(dateMatch[3]), Number(timeMatch[1]), Number(timeMatch[2]));
+  return result.getFullYear() === Number(dateMatch[1]) && result.getMonth() === Number(dateMatch[2]) - 1 && result.getDate() === Number(dateMatch[3]) && result.getHours() === Number(timeMatch[1]) && result.getMinutes() === Number(timeMatch[2]) ? result : null;
+}
+function openLoopReviewDateDialog(targetId) {
+  const target = document.getElementById(targetId);
+  const dialog = document.getElementById("loop-review-datetime-dialog");
+  if (!target || !dialog) return;
+  const value = target.value || localDateTimeValue(new Date());
+  const [date, time] = value.split("T");
+  state.activeLoopReviewDateTarget = targetId;
+  document.getElementById("loop-review-date").value = date || "";
+  document.getElementById("loop-review-time").value = time || "";
+  setText("loop-review-datetime-title", targetId === "loop-review-start" ? "设置开始时间" : "设置结束时间");
+  setText("loop-review-datetime-error", "");
+  if (typeof dialog.showModal === "function") dialog.showModal();
+}
+function closeLoopReviewDateDialog() { const dialog = document.getElementById("loop-review-datetime-dialog"); if (dialog?.open) dialog.close(); }
+function confirmLoopReviewDateDialog() {
+  const result = parseLoopReviewDateTime(document.getElementById("loop-review-date")?.value, document.getElementById("loop-review-time")?.value);
+  if (!result) { setText("loop-review-datetime-error", "请输入有效的日期和时间，例如 2026-09-18、22:14。"); return; }
+  const target = document.getElementById(state.activeLoopReviewDateTarget);
+  if (!target) return;
+  target.value = localDateTimeValue(result);
+  syncLoopReviewDateDisplays();
+  markLoopReviewRangeTouched();
+  closeLoopReviewDateDialog();
+}
 function setDefaultLoopReviewRange({ refreshEnd = false } = {}) {
   const startInput = document.getElementById("loop-review-start");
   const endInput = document.getElementById("loop-review-end");
@@ -163,6 +201,7 @@ function setDefaultLoopReviewRange({ refreshEnd = false } = {}) {
     startInput.value = localDateTimeValue(start);
   }
   if (!endInput.value || (refreshEnd && !state.loopReviewRangeTouched)) endInput.value = localDateTimeValue(end);
+  syncLoopReviewDateDisplays();
 }
 function syncLoopReviewControls() { show("loop-review-controls", state.mode === LOOP_REVIEW_MODE); }
 function saveLoopReviewSession() {
@@ -428,8 +467,11 @@ document.querySelectorAll("[data-direction]").forEach(button => button.addEventL
 function commitDailyTarget(event) { applyDailyTarget(event.target.value); refreshQueue(); updateStats(); }
 document.getElementById("daily-target").addEventListener("change", commitDailyTarget); document.getElementById("daily-target").addEventListener("blur", commitDailyTarget);
 document.getElementById("start-loop-review").addEventListener("click", applyLoopReviewRange);
+document.querySelectorAll("[data-datetime-target]").forEach(button => button.addEventListener("click", () => openLoopReviewDateDialog(button.dataset.datetimeTarget)));
+document.getElementById("loop-review-datetime-confirm").addEventListener("click", confirmLoopReviewDateDialog);
+document.getElementById("loop-review-datetime-cancel").addEventListener("click", closeLoopReviewDateDialog);
+document.getElementById("loop-review-datetime-close").addEventListener("click", closeLoopReviewDateDialog);
 function markLoopReviewRangeTouched() { state.loopReviewRangeTouched = true; setText("loop-review-status", "时间范围已修改，请点击“确定时间范围并开始”。"); }
-["input", "change"].forEach(eventName => { document.getElementById("loop-review-start").addEventListener(eventName, markLoopReviewRangeTouched); document.getElementById("loop-review-end").addEventListener(eventName, markLoopReviewRangeTouched); });
 document.getElementById("theme-toggle").addEventListener("click", () => { state.theme = state.theme === "night" ? "day" : "night"; saveTheme(); syncTheme(); });
 document.getElementById("export-learning-data").addEventListener("click", exportLearningData);
 document.getElementById("import-learning-data").addEventListener("click", () => document.getElementById("learning-data-file").click());

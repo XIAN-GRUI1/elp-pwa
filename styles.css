@@ -76,9 +76,24 @@ h1 { font-size: 16px; letter-spacing: .01em; }
 .data-backup-section > p { color: var(--muted); font-size: 10px; line-height: 1.5; margin-top: 10px; }
 .loop-review-fields { display: grid; gap: 8px; }
 .loop-review-fields label { display: grid; gap: 5px; color: var(--muted); font-size: 10px; }
-.loop-review-fields input { width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 7px 8px; color: var(--ink); background: white; font-size: 11px; }
+.datetime-field { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 1px solid var(--line); border-radius: 6px; padding: 7px 8px; color: var(--ink); background: white; font-size: 11px; text-align: left; }
+.datetime-field:hover { border-color: var(--green); }
+.datetime-field small { flex: 0 0 auto; color: var(--green); font-size: 10px; }
 .loop-review-controls .button { width: 100%; margin-top: 10px; padding: 9px 10px; font-size: 11px; }
 .loop-review-controls > p { color: var(--muted); font-size: 10px; line-height: 1.5; margin-top: 9px; }
+.datetime-dialog { width: min(360px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: var(--panel); box-shadow: 0 20px 50px rgba(0, 0, 0, .2); }
+.datetime-dialog::backdrop { background: rgba(20, 27, 24, .48); }
+.datetime-dialog-inner { padding: 18px; }
+.datetime-dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.datetime-dialog-heading strong { font-size: 15px; }
+.datetime-dialog-heading .button { width: auto; min-width: 0; margin: 0; padding: 2px 6px; font-size: 20px; line-height: 1; }
+.datetime-dialog-fields { display: grid; grid-template-columns: 1.35fr 1fr; gap: 10px; margin-top: 18px; }
+.datetime-dialog-fields label { display: grid; gap: 5px; color: var(--muted); font-size: 10px; }
+.datetime-dialog-fields input { width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 9px 8px; color: var(--ink); background: white; font-size: 12px; }
+.datetime-dialog-fields input:focus { outline: 0; border-color: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 15%, transparent); }
+.datetime-dialog-error { min-height: 16px; margin-top: 8px; color: var(--red); font-size: 10px; }
+.datetime-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.datetime-dialog-actions .button { width: auto; min-width: 72px; margin: 0; padding: 8px 12px; font-size: 11px; }
 .main-content { width: min(1100px, 100%); margin: 0 auto; padding: 34px 42px 60px; }
 .content-heading, .lookup-heading { display: flex; justify-content: space-between; align-items: end; gap: 20px; }
 h2 { font-size: 28px; letter-spacing: -.03em; }
@@ -153,17 +168,7 @@ body[data-theme="night"] .weight-preset { background: transparent; color: var(--
 body[data-theme="night"] .weight-preset:hover, body[data-theme="night"] .weight-preset.active { background: var(--green-pale); color: var(--green); }
 body[data-theme="night"] .search-box, body[data-theme="night"] .daily-setting input, body[data-theme="night"] .export-toolbar input, body[data-theme="night"] .export-search input, body[data-theme="night"] .export-pagination input, body[data-theme="night"] .button-outline, body[data-theme="night"] .rating-button, body[data-theme="night"] .quiz-option, body[data-theme="night"] .stat-card, body[data-theme="night"] .empty-state, body[data-theme="night"] .export-table-wrap { background: var(--panel); color: var(--ink); }
 body[data-theme="night"] .search-box { background: #1b2924; }
-body[data-theme="night"] .loop-review-fields input { background: var(--panel); color: var(--ink); color-scheme: dark; }
-body[data-theme="night"] .loop-review-fields input::-webkit-datetime-edit,
-body[data-theme="night"] .loop-review-fields input::-webkit-datetime-edit-fields-wrapper,
-body[data-theme="night"] .loop-review-fields input::-webkit-datetime-edit-text,
-body[data-theme="night"] .loop-review-fields input::-webkit-datetime-edit-month-field,
-body[data-theme="night"] .loop-review-fields input::-webkit-datetime-edit-day-field,
-body[data-theme="night"] .loop-review-fields input::-webkit-datetime-edit-year-field,
-body[data-theme="night"] .loop-review-fields input::-webkit-datetime-edit-hour-field,
-body[data-theme="night"] .loop-review-fields input::-webkit-datetime-edit-minute-field,
-body[data-theme="night"] .loop-review-fields input::-webkit-datetime-edit-ampm-field { color: var(--ink); }
-body[data-theme="night"] .loop-review-fields input::-webkit-calendar-picker-indicator { filter: invert(1); opacity: .85; }
+body[data-theme="night"] .datetime-field, body[data-theme="night"] .datetime-dialog-fields input { background: var(--panel); color: var(--ink); }
 body[data-theme="night"] .progress-track { background: #30403a; }
 body[data-theme="night"] .export-table th { background: #293832; }
 body[data-theme="night"] .mistake-row:hover { background: var(--green-pale); }
