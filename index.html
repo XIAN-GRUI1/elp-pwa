@@ -177,8 +177,8 @@
             <span id="export-summary">选择时间范围</span>
           </div>
           <div class="export-toolbar">
-            <label><span>开始时间</span><input id="export-start" type="datetime-local"></label>
-            <label><span>结束时间</span><input id="export-end" type="datetime-local"></label>
+            <label><span>开始时间</span><button class="datetime-field" type="button" data-datetime-target="export-start"><span data-datetime-display="export-start">选择日期和时间</span><small>编辑</small></button><input id="export-start" type="hidden"></label>
+            <label><span>结束时间</span><button class="datetime-field" type="button" data-datetime-target="export-end"><span data-datetime-display="export-end">选择日期和时间</span><small>编辑</small></button><input id="export-end" type="hidden"></label>
             <button id="export-refresh" class="button button-outline">查询记录</button>
             <button id="export-csv" class="button button-primary">导出 CSV</button>
           </div>
