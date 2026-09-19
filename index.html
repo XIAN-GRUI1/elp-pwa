@@ -189,6 +189,12 @@
           </div>
           <div class="export-view-controls">
             <label class="export-search"><span>筛选词汇</span><input id="export-search" type="search" placeholder="搜索当前时间范围内的词汇"></label>
+            <fieldset class="export-rating-filter">
+              <legend>熟悉程度</legend>
+              <label class="export-rating-option"><input type="checkbox" value="hard" data-export-rating checked><span class="rating-filter-hard">不认识</span></label>
+              <label class="export-rating-option"><input type="checkbox" value="mid" data-export-rating checked><span class="rating-filter-mid">模糊</span></label>
+              <label class="export-rating-option"><input type="checkbox" value="easy" data-export-rating checked><span class="rating-filter-easy">认识</span></label>
+            </fieldset>
             <div class="export-pagination" aria-label="学习记录分页">
               <button id="export-prev" class="button button-outline" type="button">上一页</button>
               <span id="export-page-info">第 1 / 1 页</span>
