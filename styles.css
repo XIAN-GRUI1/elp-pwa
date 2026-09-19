@@ -176,6 +176,7 @@ h2 { font-size: 28px; letter-spacing: -.03em; }
 .rating-filter-hard { color: var(--red); }
 .rating-filter-mid { color: var(--gold); }
 .rating-filter-easy { color: var(--green); }
+@media (min-width: 781px) { .export-rating-filter { transform: translateX(-42px); } }
 body[data-theme="night"] { --ink: #e7efeb; --muted: #a1b1aa; --line: #35453f; --paper: #141b18; --panel: #202b27; --green: #69c9a6; --green-dark: #9ce2c3; --green-pale: #214239; --gold: #e5b66e; --gold-pale: #443724; --red: #ef978b; --shadow: 0 12px 32px rgba(0, 0, 0, .24); }
 body[data-theme="night"] .sidebar { background: #19231f; border-color: var(--line); }
 body[data-theme="night"] .mode-switch { background: #2b3934; }
