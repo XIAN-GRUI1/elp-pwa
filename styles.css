@@ -126,7 +126,7 @@ h2 { font-size: 28px; letter-spacing: -.03em; }
 .etymology { max-width: 750px; width: 100%; border-top: 1px solid var(--line); margin-top: 17px; padding-top: 13px; display: grid; gap: 13px; text-align: left; color: var(--ink); font-size: 12px; line-height: 1.65; }
 .etymology-section { display: grid; gap: 6px; }
 .etymology-section > strong { color: var(--green); font-size: 10px; letter-spacing: .08em; }
-.etymology-section p { margin: 0; color: var(--muted); }
+.etymology-section p { margin: 0; color: var(--ink); }
 .morpheme-list { display: flex; flex-wrap: wrap; gap: 7px; }
 .morpheme-list span { display: inline-flex; align-items: baseline; gap: 5px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); }
 .morpheme-list b { color: var(--green-dark); font-family: Georgia, serif; font-weight: 700; }
