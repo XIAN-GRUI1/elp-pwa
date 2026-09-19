@@ -10,6 +10,7 @@ const DICT_FILES = {
   toefl: "data/dict-toefl.json",
   sat: "data/dict-sat.json"
 };
+const ETYMOLOGY_FILES = { cet6: "data/etymology-cet6.json" };
 const PHONETIC_FILES = {
   cet6: "data/cet6-sentence.jsonl",
   postgrad: "data/postgrad-sentence.jsonl",
@@ -267,6 +268,13 @@ function mergeLibraryEntries(entries) {
   });
   return [...merged.values()];
 }
+function applyEtymologyEntries(payload) {
+  const entries = payload && typeof payload.entries === "object" && !Array.isArray(payload.entries) ? payload.entries : {};
+  state.data.cet6 = (state.data.cet6 || []).map(entry => {
+    const etymology = entries[String(entry.word || "").trim().toLowerCase()];
+    return etymology ? { ...entry, ...etymology } : entry;
+  });
+}
 function markProgress(word, rating) {
   const old = progressFor(word.word); const now = Date.now();
   const delay = rating === "easy" ? 7 : rating === "mid" ? 2 : 0;
@@ -323,6 +331,10 @@ async function loadSupplementData() {
       updateLibraryCounts();
     } catch (error) { console.warn(`Optional dictionary supplement unavailable: ${file}`, error); }
   }
+  try {
+    const response = await fetch(ETYMOLOGY_FILES.cet6);
+    if (response.ok) applyEtymologyEntries(await response.json());
+  } catch (error) { console.warn(`Optional etymology supplement unavailable: ${ETYMOLOGY_FILES.cet6}`, error); }
   try { await loadPhonetics(); } catch (error) { console.warn("Optional phonetics unavailable", error); }
   rebuildSelectedWordIndex();
   setStatus("词库已就绪");
@@ -422,7 +434,8 @@ function renderCard() {
   const definition = document.getElementById("definition"); definition.innerHTML = state.direction === "zh-en" ? `<span>${escapeHtml(word.word)}</span>` : meanings(word).map(m => `<span>${escapeHtml(m)}</span>`).join(" · "); definition.classList.toggle("direction-en-zh", state.direction === "en-zh"); definition.classList.toggle("direction-zh-en", state.direction === "zh-en"); definition.classList.toggle("is-revealed", state.revealed);
   const phrases = (word.phrases || []).slice(0, 5); document.getElementById("phrases").innerHTML = phrases.length ? phrases.map(p => `<div><strong>${escapeHtml(p.phrase)}</strong>${escapeHtml(p.translation)}</div>`).join("") : "";
   const sentences = (word.sentences || []).slice(0, 3); const examSentences = (word.examSentences || []).slice(0, 2); const sentenceBlock = [...sentences.map(item => `<div><strong>例句</strong>${escapeHtml(item.sentence)}${item.translation ? `<span>${escapeHtml(item.translation)}</span>` : ""}</div>`), ...examSentences.map(item => `<div><strong>真题</strong>${escapeHtml(item.sentence)}${item.source ? `<span>${escapeHtml(item.source)}</span>` : ""}</div>`)]; document.getElementById("sentences").innerHTML = sentenceBlock.join("");
-  show("definition", state.revealed); show("phrases", state.revealed && phrases.length); show("sentences", state.revealed && sentenceBlock.length); show("reveal-button", !state.revealed); show("rating-actions", state.revealed && state.mode !== "quiz"); show("quiz-options", state.mode === "quiz");
+  const etymologyText = String(word.etymology?.summary || "").trim(); const morphemes = Array.isArray(word.morphemes) ? word.morphemes.filter(item => item?.form && item?.meaning) : []; const etymologyBlock = [etymologyText ? `<div class="etymology-section"><strong>词源</strong><p>${escapeHtml(etymologyText)}</p></div>` : "", morphemes.length ? `<div class="etymology-section"><strong>词根词缀</strong><div class="morpheme-list">${morphemes.map(item => `<span><b>${escapeHtml(item.form)}</b><small>${escapeHtml(item.meaning)}</small></span>`).join("")}</div></div>` : ""].join(""); document.getElementById("etymology").innerHTML = etymologyBlock;
+  show("definition", state.revealed); show("phrases", state.revealed && phrases.length); show("sentences", state.revealed && sentenceBlock.length); show("etymology", state.revealed && Boolean(etymologyBlock)); show("reveal-button", !state.revealed); show("rating-actions", state.revealed && state.mode !== "quiz"); show("quiz-options", state.mode === "quiz");
   if (state.mode === "quiz") renderQuiz(word); else document.getElementById("quiz-options").innerHTML = "";
   scheduleCardFit();
 }

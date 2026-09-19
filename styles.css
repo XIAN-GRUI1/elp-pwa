@@ -123,6 +123,14 @@ h2 { font-size: 28px; letter-spacing: -.03em; }
 @keyframes definitionFlashGold { 0%, 100% { background: #fff3dc; color: #75430f; border-color: #e2b86f; } 35% { background: #ffe0a3; color: #5b3005; border-color: #d28a27; box-shadow: 0 0 0 5px rgba(210, 138, 39, .18); } 70% { background: #fff3dc; color: #75430f; border-color: #e2b86f; } }
 .definition span { display: inline-block; margin: 0 4px 5px; }
 .definition em { color: var(--muted); font-size: 11px; font-style: normal; margin-left: 3px; }
+.etymology { max-width: 750px; width: 100%; border-top: 1px solid var(--line); margin-top: 17px; padding-top: 13px; display: grid; gap: 13px; text-align: left; color: var(--ink); font-size: 12px; line-height: 1.65; }
+.etymology-section { display: grid; gap: 6px; }
+.etymology-section > strong { color: var(--green); font-size: 10px; letter-spacing: .08em; }
+.etymology-section p { margin: 0; color: var(--muted); }
+.morpheme-list { display: flex; flex-wrap: wrap; gap: 7px; }
+.morpheme-list span { display: inline-flex; align-items: baseline; gap: 5px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); }
+.morpheme-list b { color: var(--ink); font-family: Georgia, serif; font-weight: 700; }
+.morpheme-list small { color: var(--muted); font-size: 11px; }
 .phrases { max-width: 750px; border-top: 1px solid var(--line); margin-top: 17px; padding-top: 13px; display: grid; gap: 5px; color: var(--muted); font-size: 12px; text-align: left; width: 100%; }
 .phrases strong { color: var(--ink); font-weight: 600; margin-right: 7px; }
 .sentences { max-width: 750px; border-top: 1px solid var(--line); margin-top: 15px; padding-top: 13px; display: grid; gap: 9px; color: var(--ink); font-size: 12px; line-height: 1.6; text-align: left; width: 100%; }

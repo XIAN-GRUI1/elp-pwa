@@ -34,3 +34,4 @@ PWA 需要通过 `https://` 或 `localhost` 打开，不能直接双击 `index.h
 
 - Service Worker 缓存版本为 `v3`，更新部署后会自动替换旧缓存。
 - 快速测验答错的词会记录到页面中的“错题本”，支持点击回看、JSON 备份和清空。
+- CET6 词源：`data/etymology-cet6.json` 独立保存 OpenEtymology 的 2219 个 CET6 学习型词源条目，词源和词根词缀分字段存储；数据按 CC BY-SA 4.0 使用并保留来源信息。
