@@ -124,7 +124,11 @@
             <div class="section-kicker">当前练习</div>
             <h2 id="mode-title">主动学习</h2>
           </div>
-          <label class="search-box"><span aria-hidden="true">⌕</span><input id="search-input" type="search" placeholder="搜索单词或释义"></label>
+          <form id="word-search-form" class="search-box" role="search">
+            <span aria-hidden="true">⌕</span>
+            <input id="search-input" type="search" placeholder="搜索单词或释义">
+            <button id="search-button" class="search-submit" type="submit">搜索</button>
+          </form>
         </div>
 
         <section id="study-panel" class="study-panel">
