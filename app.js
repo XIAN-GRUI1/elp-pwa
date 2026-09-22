@@ -12,11 +12,10 @@ const DICT_FILES = {
 };
 const ETYMOLOGY_FILES = { cet6: "data/etymology-cet6.json" };
 const PHONETIC_FILES = {
-  cet6: "data/cet6-sentence.jsonl",
-  postgrad: "data/postgrad-sentence.jsonl",
-  toefl: "data/toefl-sentence.jsonl",
-  sat: "data/sat-sentence.jsonl"
+  cet6: "data/cet6-sentence.jsonl"
 };
+const INITIAL_LIBRARY = "cet6";
+const FETCH_TIMEOUT_MS = 45000;
 const STORAGE_KEY = "elp-progress-v1";
 const EVENTS_KEY = "elp-events-v1";
 const QUIZ_MISTAKES_KEY = "elp-quiz-mistakes-v1";
@@ -324,39 +323,85 @@ function initialiseLoadedData() {
 }
 async function loadSupplementData() {
   for (const [id, file] of Object.entries(DICT_FILES)) {
+    if (!state.data[id]) continue;
     try {
-      const response = await fetch(file);
+      const response = await fetchWithTimeout(file);
       if (!response.ok) continue;
       const dictEntries = await response.json();
       state.data[id] = mergeLibraryEntries([...(state.data[id] || []), ...dictEntries]);
       updateLibraryCounts();
     } catch (error) { console.warn(`Optional dictionary supplement unavailable: ${file}`, error); }
+    rebuildLoadedWordIndex();
   }
   try {
-    const response = await fetch(ETYMOLOGY_FILES.cet6);
+    const response = await fetchWithTimeout(ETYMOLOGY_FILES.cet6);
     if (response.ok) applyEtymologyEntries(await response.json());
   } catch (error) { console.warn(`Optional etymology supplement unavailable: ${ETYMOLOGY_FILES.cet6}`, error); }
   try { await loadPhonetics(); } catch (error) { console.warn("Optional phonetics unavailable", error); }
-  rebuildSelectedWordIndex();
+  rebuildLoadedWordIndex();
   setStatus("词库已就绪");
-  setDefaultLoopReviewRange(); syncLoopReviewControls(); refreshQueue(); updateStats(); renderResults(); renderQuizMistakes(); renderExportPreview(); renderCard();
+  updateStats(); renderResults(); renderQuizMistakes(); renderExportPreview(); renderCard();
+}
+function rebuildLoadedWordIndex() {
+  const currentKeys = state.queue.map(word => `${word.source}:${word.word}`);
+  rebuildSelectedWordIndex();
+  state.queue = state.queue.map((word, index) => selectedWordFor(word.word, word.source) || state.selectedWords.find(item => `${item.source}:${item.word}` === currentKeys[index]) || word);
+}
+async function fetchWithTimeout(file) {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try { return await fetch(file, { signal: controller.signal }); } finally { window.clearTimeout(timer); }
+}
+async function loadLibrary(id) {
+  const file = LIBRARIES[id]?.file;
+  if (!file) return false;
+  try {
+    const response = await fetchWithTimeout(file);
+    if (!response.ok) throw new Error(`${file}: ${response.status}`);
+    state.data[id] = mergeLibraryEntries(await response.json());
+    updateLibraryCounts();
+    return true;
+  } catch (error) {
+    console.warn(`Library unavailable: ${file}`, error);
+    return false;
+  }
+}
+function showLoadError() {
+  setStatus("词库暂时无法加载", false);
+  setText("word", "暂时无法加载词库");
+  setText("word-phonetic", "请检查网络连接");
+  setText("word-source", "加载失败后可重试");
+  setText("definition", "词库文件未能加载。请检查网络后点击“重试加载”，无需重新安装 PWA。");
+  show("definition"); show("reveal-button", false); show("retry-load", true);
 }
 async function loadData() {
-  try {
-    await Promise.all(Object.entries(LIBRARIES).map(async ([id, lib]) => {
-      const response = await fetch(lib.file); if (!response.ok) throw new Error(`${lib.file}: ${response.status}`);
-      state.data[id] = mergeLibraryEntries(await response.json());
-    }));
-    initialiseLoadedData();
-    setStatus("基础词库已就绪");
-    loadSupplementData().catch(error => { console.warn("Optional dictionary data unavailable", error); setStatus("基础词库已就绪"); });
-  } catch (error) { setStatus("词库加载失败，请检查网络或稍后重试", false); document.getElementById("word").textContent = "无法读取词库"; document.getElementById("definition").textContent = "请确认通过 HTTPS 地址打开 PWA，并重新加载页面。"; show("definition"); console.error(error); }
+  show("retry-load", false);
+  setStatus("正在加载 CET6");
+  const initialLoaded = await loadLibrary(INITIAL_LIBRARY);
+  if (!initialLoaded) {
+    for (const id of Object.keys(LIBRARIES).filter(item => item !== INITIAL_LIBRARY)) {
+      if (await loadLibrary(id)) break;
+    }
+  }
+  if (!Object.keys(state.data).length) { showLoadError(); return; }
+  initialiseLoadedData();
+  setStatus("基础词库已就绪");
+  const backgroundLibraries = Object.keys(LIBRARIES).filter(id => !state.data[id]);
+  if (backgroundLibraries.length) setStatus("基础词库后台加载中");
+  Promise.all(backgroundLibraries.map(loadLibrary)).then(() => {
+    rebuildLoadedWordIndex();
+    updateLibraryCounts();
+    if (!currentWord()) refreshQueue();
+    updateStats(); renderResults(); renderQuizMistakes(); renderExportPreview();
+    setStatus("词库已就绪");
+  });
+  window.setTimeout(() => loadSupplementData().catch(error => console.warn("Optional dictionary data unavailable", error)), 1200);
 }
 async function loadPhonetics() {
   await Promise.all(Object.entries(PHONETIC_FILES).map(async ([id, file]) => {
     state.phonetics[id] = {};
     try {
-      const response = await fetch(file);
+      const response = await fetchWithTimeout(file);
       if (!response.ok) return;
       const lines = (await response.text()).split(/\r?\n/);
       lines.forEach(line => {
@@ -425,6 +470,11 @@ function fitStudyCard() {
   fitCardText(document.getElementById("definition"), CARD_FONT_BOUNDS.definition, Math.max(108, Math.min(230, viewportBudget * .28)));
 }
 function scheduleCardFit() { if (cardFitFrame == null) cardFitFrame = requestAnimationFrame(fitStudyCard); }
+function renderCardSection(id, label, content) {
+  const section = document.getElementById(id);
+  section.innerHTML = content ? `<summary>${label}</summary>${content}` : "";
+  section.open = false;
+}
 function renderCard() {
   const word = currentWord(); const total = state.queue.length; const progress = state.mode === LOOP_REVIEW_MODE ? (total ? `${state.loopReviewReviewedCount + 1} / ${total}` : "0 / 0") : state.mode === "review" ? (total ? `${Math.min(state.position + 1, total)} / ${total}` : "0 / 0") : `${todayLearnedCount()} / ${state.dailyTarget}`;
   setText("queue-label", state.mode === "review" ? "到期复习" : state.mode === LOOP_REVIEW_MODE ? "循环训练" : state.mode === "quiz" ? "四选一测验" : "今日队列"); setText("queue-count", progress);
@@ -433,9 +483,9 @@ function renderCard() {
   show("study-panel"); show("study-card"); show("empty-state", false); const card = document.getElementById("study-card"); card.classList.toggle("word-transition", state.animateCard); state.animateCard = false; const prompt = document.getElementById("word"); prompt.classList.toggle("meaning-prompt", state.direction === "zh-en" && !state.revealed); setText("word", state.direction === "zh-en" ? (meanings(word).join("；") || "暂无释义") : word.word); setText("word-phonetic", state.direction === "zh-en" && !state.revealed ? "" : phoneticFor(word)); setText("word-source", directionLabel()); setText("word-level", LIBRARIES[word.source].label); setText("word-index", String(state.position + 1).padStart(2, "0"));
   setText("answer-hint", ""); document.getElementById("answer-hint").classList.remove("is-correct", "is-wrong"); show("answer-hint", false);
   const definition = document.getElementById("definition"); definition.innerHTML = state.direction === "zh-en" ? `<span>${escapeHtml(word.word)}</span>` : meanings(word).map(m => `<span>${escapeHtml(m)}</span>`).join(" · "); definition.classList.toggle("direction-en-zh", state.direction === "en-zh"); definition.classList.toggle("direction-zh-en", state.direction === "zh-en"); definition.classList.toggle("is-revealed", state.revealed);
-  const phrases = (word.phrases || []).slice(0, 5); document.getElementById("phrases").innerHTML = phrases.length ? phrases.map(p => `<div><strong>${escapeHtml(p.phrase)}</strong>${escapeHtml(p.translation)}</div>`).join("") : "";
-  const sentences = (word.sentences || []).slice(0, 3); const examSentences = (word.examSentences || []).slice(0, 2); const sentenceBlock = [...sentences.map(item => `<div><strong>例句</strong>${escapeHtml(item.sentence)}${item.translation ? `<span>${escapeHtml(item.translation)}</span>` : ""}</div>`), ...examSentences.map(item => `<div><strong>真题</strong>${escapeHtml(item.sentence)}${item.source ? `<span>${escapeHtml(item.source)}</span>` : ""}</div>`)]; document.getElementById("sentences").innerHTML = sentenceBlock.join("");
-  const etymologyText = String(word.etymology?.summary || "").trim(); const morphemes = Array.isArray(word.morphemes) ? word.morphemes.filter(item => item?.form && item?.meaning) : []; const etymologyBlock = [etymologyText ? `<div class="etymology-section"><strong>词源</strong><p>${escapeHtml(etymologyText)}</p></div>` : "", morphemes.length ? `<div class="etymology-section"><strong>词根词缀</strong><div class="morpheme-list">${morphemes.map(item => `<span><b>${escapeHtml(item.form)}</b><small>${escapeHtml(item.meaning)}</small></span>`).join("")}</div></div>` : ""].join(""); document.getElementById("etymology").innerHTML = etymologyBlock;
+  const phrases = (word.phrases || []).slice(0, 5); const phraseBlock = phrases.map(p => `<div><strong>${escapeHtml(p.phrase)}</strong>${escapeHtml(p.translation)}</div>`).join(""); renderCardSection("phrases", "常用短语", phraseBlock);
+  const sentences = (word.sentences || []).slice(0, 3); const examSentences = (word.examSentences || []).slice(0, 2); const sentenceBlock = [...sentences.map(item => `<div><strong>例句</strong>${escapeHtml(item.sentence)}${item.translation ? `<span>${escapeHtml(item.translation)}</span>` : ""}</div>`), ...examSentences.map(item => `<div><strong>真题</strong>${escapeHtml(item.sentence)}${item.source ? `<span>${escapeHtml(item.source)}</span>` : ""}</div>`)]; renderCardSection("sentences", "例句与真题", sentenceBlock.join(""));
+  const etymologyText = String(word.etymology?.summary || "").trim(); const morphemes = Array.isArray(word.morphemes) ? word.morphemes.filter(item => item?.form && item?.meaning) : []; const etymologyBlock = [etymologyText ? `<div class="etymology-section"><strong>词源</strong><p>${escapeHtml(etymologyText)}</p></div>` : "", morphemes.length ? `<div class="etymology-section"><strong>词根词缀</strong><div class="morpheme-list">${morphemes.map(item => `<span><b>${escapeHtml(item.form)}</b><small>${escapeHtml(item.meaning)}</small></span>`).join("")}</div></div>` : ""].join(""); renderCardSection("etymology", "词源与词根词缀", etymologyBlock);
   show("definition", state.revealed); show("phrases", state.revealed && phrases.length); show("sentences", state.revealed && sentenceBlock.length); show("etymology", state.revealed && Boolean(etymologyBlock)); show("reveal-button", !state.revealed); show("rating-actions", state.revealed && state.mode !== "quiz"); show("quiz-options", state.mode === "quiz");
   if (state.mode === "quiz") renderQuiz(word); else document.getElementById("quiz-options").innerHTML = "";
   scheduleCardFit();
@@ -491,7 +541,7 @@ document.getElementById("theme-toggle").addEventListener("click", () => { state.
 document.getElementById("export-learning-data").addEventListener("click", exportLearningData);
 document.getElementById("import-learning-data").addEventListener("click", () => document.getElementById("learning-data-file").click());
 document.getElementById("learning-data-file").addEventListener("change", event => { const file = event.target.files?.[0]; importLearningData(file); event.target.value = ""; });
-document.getElementById("reveal-button").addEventListener("click", reveal); document.querySelectorAll("[data-rating]").forEach(button => button.addEventListener("click", () => { markProgress(currentWord(), button.dataset.rating); next(); schedulePostRatingRefresh(); }));
+document.getElementById("reveal-button").addEventListener("click", reveal); document.getElementById("retry-load").addEventListener("click", loadData); document.querySelectorAll("[data-rating]").forEach(button => button.addEventListener("click", () => { markProgress(currentWord(), button.dataset.rating); next(); schedulePostRatingRefresh(); }));
 document.getElementById("word-search-form").addEventListener("submit", event => { event.preventDefault(); centerSearchResults(); }); document.getElementById("search-input").addEventListener("input", event => { state.search = event.target.value; renderResults(); });
 document.getElementById("export-refresh").addEventListener("click", () => { state.exportPage = 1; renderExportPreview(); }); document.getElementById("export-csv").addEventListener("click", exportCsv); document.getElementById("export-start").addEventListener("change", () => { state.exportPage = 1; renderExportPreview(); }); document.getElementById("export-end").addEventListener("change", () => { state.exportPage = 1; renderExportPreview(); }); document.getElementById("export-search").addEventListener("input", event => { state.exportQuery = event.target.value; state.exportPage = 1; renderExportPreview(); }); document.querySelectorAll("[data-export-rating]").forEach(input => input.addEventListener("change", () => { state.exportRatings = [...document.querySelectorAll("[data-export-rating]:checked")].map(item => item.value); state.exportPage = 1; renderExportPreview(); })); document.getElementById("export-prev").addEventListener("click", () => setExportPage(state.exportPage - 1)); document.getElementById("export-next").addEventListener("click", () => setExportPage(state.exportPage + 1)); document.getElementById("export-page-go").addEventListener("click", () => setExportPage(document.getElementById("export-page-input").value)); document.getElementById("export-page-input").addEventListener("keydown", event => { if (event.key === "Enter") setExportPage(event.target.value); });
 function clearLearningData() { if (!confirm("确定清空本机学习记录吗？此操作不可撤销，建议先导出学习数据。")) return; state.progress = {}; state.events = []; state.quizMistakes = {}; saveProgress(); saveEvents(); saveQuizMistakes(); refreshQueue(); updateStats(); renderQuizMistakes(); renderExportPreview(); setDataBackupStatus("学习记录已清空"); }

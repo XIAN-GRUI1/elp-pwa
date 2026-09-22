@@ -1,4 +1,4 @@
-const CACHE_NAME = "elp-pwa-v6";
+const CACHE_NAME = "elp-pwa-v8";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -24,6 +24,24 @@ self.addEventListener("fetch", event => {
   const requestUrl = new URL(event.request.url);
   if (requestUrl.origin !== self.location.origin) return;
 
+  const isDataRequest = requestUrl.pathname.includes("/data/");
+  if (isDataRequest) {
+    event.respondWith((async () => {
+      const cached = await caches.match(event.request);
+      if (cached) return cached;
+      try {
+        const response = await fetch(event.request);
+        if (response.ok) {
+          const cache = await caches.open(CACHE_NAME);
+          await cache.put(event.request, response.clone());
+        }
+        return response;
+      } catch {
+        return new Response("Offline", { status: 503, statusText: "Offline" });
+      }
+    })());
+    return;
+  }
   event.respondWith(fetch(event.request).then(response => {
     if (response.ok) {
       const copy = response.clone();
