@@ -164,7 +164,7 @@ function mergeProgressFromEvents(leftProgress, leftEvents, rightProgress, rightE
       const stored = candidates.get(key) || []; stored.push(record); candidates.set(key, stored);
     });
   });
-  const result = {}; const latestEventByKey = new Map(); events.forEach(event => latestEventByKey.set(progressStorageKey(event.source, event.word), event)); const allKeys = new Set([...base.keys(), ...mergedCounts.keys()]);
+  const result = {}; const latestEventByKey = new Map(); events.forEach(event => latestEventByKey.set(progressStorageKey(event.source, event.word), event)); const allKeys = new Set([...base.keys(), ...Object.keys(mergedCounts)]);
   allKeys.forEach(key => {
     const baseline = base.get(key) || { seen: 0, correct: 0, wrong: 0, skipped: 0 }; const combined = mergedCounts[key] || { seen: 0, correct: 0, wrong: 0, skipped: 0 }; const event = latestEventByKey.get(key); const previous = (candidates.get(key) || []).sort((a, b) => b.seen - a.seen || b.due - a.due || b.last.localeCompare(a.last))[0];
     const sourceWord = event ? { source: event.source, word: event.word } : (() => { const parts = String(key).split(":"); const source = isLibraryId(parts[0]) ? parts[0] : ""; return { source, word: source ? parts.slice(1).join(":") : parts.slice(1).join(":") }; })();
