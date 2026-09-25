@@ -95,6 +95,18 @@ h1 { font-size: 16px; letter-spacing: .01em; }
 .datetime-dialog-error { min-height: 16px; margin-top: 8px; color: var(--red); font-size: 10px; }
 .datetime-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .datetime-dialog-actions .button { width: auto; min-width: 72px; margin: 0; padding: 8px 12px; font-size: 11px; }
+.merge-dialog { width: min(520px, calc(100vw - 28px)); max-height: min(88dvh, 720px); overflow: auto; padding: 0; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--panel); box-shadow: 0 20px 50px rgba(0, 0, 0, .2); }
+.merge-dialog::backdrop { background: rgba(20, 27, 24, .48); }
+.merge-dialog-inner { padding: 20px; }
+.merge-preview-summary { margin-top: 16px; font-size: 13px; line-height: 1.5; }
+.merge-preview-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; margin: 14px 0; }
+.merge-preview-stats div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.merge-preview-stats dt { color: var(--muted); font-size: 11px; }
+.merge-preview-stats dd { margin: 0; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.merge-preview-warnings { padding: 10px 11px; border-left: 3px solid var(--green); background: var(--green-pale); font-size: 11px; line-height: 1.55; }
+.merge-preview-warnings.has-warning { border-left-color: var(--gold); background: var(--gold-pale); }
+.merge-preview-note { margin-top: 12px; color: var(--muted); font-size: 10px; line-height: 1.5; }
+.merge-dialog .datetime-dialog-actions { margin-top: 16px; }
 .main-content { width: min(1100px, 100%); margin: 0 auto; padding: 34px 42px 60px; }
 .content-heading, .lookup-heading { display: flex; justify-content: space-between; align-items: end; gap: 20px; }
 h2 { font-size: 28px; letter-spacing: -.03em; }

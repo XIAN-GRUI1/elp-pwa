@@ -90,6 +90,22 @@
           </div>
         </dialog>
 
+        <dialog id="merge-dialog" class="merge-dialog">
+          <div class="merge-dialog-inner">
+            <div class="datetime-dialog-heading"><strong>合并学习数据</strong><button id="merge-close" class="button button-quiet" type="button" aria-label="关闭">×</button></div>
+            <p id="merge-preview-summary" class="merge-preview-summary"></p>
+            <dl class="merge-preview-stats">
+              <div><dt>共同事件</dt><dd id="merge-preview-duplicates">0</dd></div>
+              <div><dt>编号冲突</dt><dd id="merge-preview-id-conflicts">0</dd></div>
+              <div><dt>同词同时间</dt><dd id="merge-preview-time-conflicts">0</dd></div>
+              <div><dt>旧汇总词条</dt><dd id="merge-preview-legacy">0</dd></div>
+            </dl>
+            <p id="merge-preview-warnings" class="merge-preview-warnings" aria-live="polite"></p>
+            <p class="merge-preview-note">进度和错题统计会从合并事件重算；设置保留本设备当前值。确认后先下载当前数据备份。</p>
+            <div class="datetime-dialog-actions"><button id="merge-cancel" class="button button-outline" type="button">取消</button><button id="merge-confirm" class="button button-primary" type="button">确认合并</button></div>
+          </div>
+        </dialog>
+
         <section class="side-section">
           <div class="section-kicker">背诵方向</div>
           <div class="mode-switch direction-switch" role="group">
@@ -111,8 +127,10 @@
           <div class="data-backup-actions">
             <button id="export-learning-data" class="button button-outline" type="button">导出学习数据</button>
             <button id="import-learning-data" class="button button-outline" type="button">导入学习数据</button>
+            <button id="merge-learning-data" class="button button-outline" type="button">合并学习数据</button>
             <button id="clear-learning-data" class="button button-danger" type="button">清空学习数据</button>
             <input id="learning-data-file" class="is-hidden" type="file" accept="application/json,.json">
+            <input id="merge-learning-data-file" class="is-hidden" type="file" accept="application/json,.json">
           </div>
           <p id="data-backup-status">包含学习记录、历史词汇和词库频率偏好。</p>
         </section>
