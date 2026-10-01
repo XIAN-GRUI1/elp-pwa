@@ -528,7 +528,7 @@ async function loadData() {
   Promise.all(backgroundLibraries.map(loadLibrary)).then(() => {
     rebuildLoadedWordIndex();
     updateLibraryCounts();
-    if (!currentWord()) refreshQueue();
+    refreshQueue();
     updateStats(); renderResults(); renderQuizMistakes(); renderExportPreview();
     setStatus("词库已就绪");
   });
