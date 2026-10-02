@@ -1,4 +1,4 @@
-const CACHE_NAME = "elp-pwa-v12";
+const CACHE_NAME = "elp-pwa-v13";
 const APP_SHELL = [
   "./",
   "./index.html",
