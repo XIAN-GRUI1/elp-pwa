@@ -38,7 +38,7 @@ const WEIGHT_PRESETS = {
 };
 const EXPORT_PAGE_SIZE = 10;
 const EXPORT_RATINGS = ["hard", "mid", "easy"];
-const state = { data: {}, phonetics: {}, selected: ["cet6", "postgrad", "toefl", "sat"], selectedWords: [], selectedWordByKey: new Map(), selectedWordByWord: new Map(), searchIndex: [], mode: "learn", direction: loadDirection(), theme: loadTheme(), weights: loadWeights(), customWeights: loadCustomWeights(), weightPreset: "custom", weightAnimation: null, queue: [], position: 0, loopReviewWords: [], loopReviewRangeTouched: false, activeDateTimeTarget: "", loopReviewQueue: [], loopReviewPosition: 0, loopReviewReviewedCount: 0, loopReviewActive: false, loopReviewRevealed: false, loopReviewQuizAnswered: false, loopReviewCurrentRated: false, revealed: false, quizAnswered: false, currentRated: false, quizAdvanceTimer: null, animateCard: false, search: "", exportQuery: "", exportRatings: [...EXPORT_RATINGS], exportPage: 1, deviceId: loadDeviceId(), parentBackupIds: loadParentBackupIds(), progress: loadProgress(), events: loadEvents(), quizMistakes: loadQuizMistakes(), dailyTarget: loadDailyTarget() };
+const state = { data: {}, phonetics: {}, selected: ["cet6", "postgrad", "toefl", "sat"], selectedWords: [], selectedWordByKey: new Map(), selectedWordByWord: new Map(), searchIndex: [], mode: "learn", direction: loadDirection(), theme: loadTheme(), weights: loadWeights(), customWeights: loadCustomWeights(), weightPreset: "custom", weightAnimation: null, queue: [], position: 0, lookupContext: null, loopReviewWords: [], loopReviewRangeTouched: false, activeDateTimeTarget: "", loopReviewQueue: [], loopReviewPosition: 0, loopReviewReviewedCount: 0, loopReviewActive: false, loopReviewRevealed: false, loopReviewQuizAnswered: false, loopReviewCurrentRated: false, revealed: false, quizAnswered: false, currentRated: false, quizAdvanceTimer: null, animateCard: false, search: "", exportQuery: "", exportRatings: [...EXPORT_RATINGS], exportPage: 1, exportEndAuto: true, deviceId: loadDeviceId(), parentBackupIds: loadParentBackupIds(), progress: loadProgress(), events: loadEvents(), quizMistakes: loadQuizMistakes(), dailyTarget: loadDailyTarget() };
 let postRatingRefreshFrame = null;
 let postRatingRefreshTimer = null;
 
@@ -201,7 +201,7 @@ function applyMergedRecords(plan) {
     oldValues.forEach(([key, value]) => { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value); });
     throw new Error(`合并结果无法保存，原学习记录已恢复：${error.message || "存储空间不足"}`);
   }
-  state.progress = plan.progress; state.events = plan.events; state.quizMistakes = plan.quizMistakes; state.parentBackupIds = parentBackupIds;
+  clearLookupContext(); state.progress = plan.progress; state.events = plan.events; state.quizMistakes = plan.quizMistakes; state.parentBackupIds = parentBackupIds;
   state.queue = []; state.position = 0; state.loopReviewQueue = []; state.loopReviewPosition = 0; state.loopReviewReviewedCount = 0; state.loopReviewActive = false; state.revealed = false; state.quizAnswered = false; state.currentRated = false;
   refreshQueue(); updateStats(); renderQuizMistakes(); renderExportPreview();
 }
@@ -241,7 +241,7 @@ async function importLearningData(file) {
   try {
     const payload = normalizeBackupData(JSON.parse(await file.text()));
     if (!confirm("导入会覆盖当前学习记录、历史记录和偏好设置，确定继续吗？")) return;
-    state.progress = payload.progress; state.events = payload.events; state.quizMistakes = payload.quizMistakes; state.selected = payload.selected; state.mode = payload.mode; state.direction = payload.direction; state.theme = payload.theme; state.dailyTarget = payload.dailyTarget; state.weights = payload.weights; state.customWeights = payload.customWeights; state.weightPreset = payload.weightPreset; state.parentBackupIds = payload.parentBackupIds; saveParentBackupIds();
+    clearLookupContext(); state.progress = payload.progress; state.events = payload.events; state.quizMistakes = payload.quizMistakes; state.selected = payload.selected; state.mode = payload.mode; state.direction = payload.direction; state.theme = payload.theme; state.dailyTarget = payload.dailyTarget; state.weights = payload.weights; state.customWeights = payload.customWeights; state.weightPreset = payload.weightPreset; state.parentBackupIds = payload.parentBackupIds; saveParentBackupIds();
     saveProgress(); saveEvents(); saveQuizMistakes(); saveDailyTarget(); saveDirection(); saveTheme(); saveWeights(); saveCustomWeights();
     document.querySelectorAll("[data-library]").forEach(input => { input.checked = state.selected.includes(input.dataset.library); });
     document.querySelectorAll("[data-mode]").forEach(button => button.classList.toggle("active", button.dataset.mode === state.mode));
@@ -260,6 +260,23 @@ function rebuildSelectedWordIndex() {
 function allSelectedWords() { return state.selectedWords; }
 function selectedWordFor(word, source = "") { return state.selectedWordByKey.get(`${source}:${word}`) || state.selectedWordByWord.get(word); }
 function currentWord() { return state.queue[state.position]; }
+function saveLookupContext() {
+  if (state.lookupContext || state.mode !== "learn" || !currentWord()) return;
+  state.lookupContext = { mode: state.mode, queue: [...state.queue], position: state.position, revealed: state.revealed, quizAnswered: state.quizAnswered, currentRated: state.currentRated };
+}
+function clearLookupContext() { state.lookupContext = null; }
+function openLookupWord(word) {
+  saveLookupContext();
+  state.queue = [word]; state.position = 0; state.revealed = true; state.quizAnswered = false; state.currentRated = false;
+  renderCard(); centerStudyPanelAfterChange();
+}
+function returnToLearningQueue() {
+  const context = state.lookupContext;
+  if (!context) return;
+  state.mode = context.mode; state.queue = context.queue; state.position = context.position; state.revealed = context.revealed; state.quizAnswered = context.quizAnswered; state.currentRated = context.currentRated; state.lookupContext = null;
+  document.querySelectorAll("[data-mode]").forEach(item => item.classList.toggle("active", item.dataset.mode === state.mode));
+  setText("mode-title", modeTitle(state.mode)); syncLoopReviewControls(); renderCard(); centerStudyPanelAfterChange();
+}
 function modeTitle(mode) { return mode === "learn" ? "主动学习" : mode === "quiz" ? "快速测验" : mode === LOOP_REVIEW_MODE ? "循环复习" : "间隔复习"; }
 function quizMistakeKey(word) { return `${word.source}:${word.word}`; }
 function recordQuizMistake(word) {
@@ -321,6 +338,7 @@ function confirmDateTimeDialog() {
   if (!result) { setText("loop-review-datetime-error", "请输入有效的日期和时间，例如 2026-09-18、22:14。"); return; }
   const target = document.getElementById(state.activeDateTimeTarget);
   if (!target) return;
+  if (state.activeDateTimeTarget === "export-end") state.exportEndAuto = false;
   target.value = localDateTimeValue(result);
   syncDateTimeDisplays();
   if (state.activeDateTimeTarget.startsWith("loop-review-")) markLoopReviewRangeTouched();
@@ -410,6 +428,20 @@ function applyEtymologyEntries(payload) {
     return etymology ? { ...entry, ...etymology } : entry;
   });
 }
+function exportEndValueFor(timestamp) { return localDateTimeValue(new Date(Number(timestamp) + 60000)); }
+function syncExportEndToNow(timestamp = Date.now()) {
+  if (!state.exportEndAuto) return;
+  const input = document.getElementById("export-end");
+  if (!input) return;
+  const nextValue = exportEndValueFor(timestamp);
+  const currentValue = input.value;
+  const current = new Date(currentValue).getTime();
+  const next = new Date(nextValue).getTime();
+  if (!currentValue || !Number.isFinite(current) || next > current) {
+    input.value = nextValue;
+    syncDateTimeDisplays();
+  }
+}
 function markProgress(word, rating) {
   const old = progressFor(word); const now = Date.now();
   const delay = rating === "easy" ? 7 : rating === "mid" ? 2 : 0;
@@ -418,6 +450,7 @@ function markProgress(word, rating) {
   state.progress[key] = { word: word.word, source: word.source, seen: old.seen + 1, correct: old.correct + (rating === "easy" ? 1 : 0), wrong: old.wrong + (rating === "easy" || rating === "skip" ? 0 : 1), skipped: old.skipped + (rating === "skip" ? 1 : 0), due: now + delay * 86400000, last: todayKey(), rating };
   state.events.push({ eventId: makeId("event"), timestamp: now, word: word.word, source: word.source, rating, mode: state.mode, localDay: todayKey(), timezoneOffsetMinutes: -new Date().getTimezoneOffset(), deviceId: state.deviceId });
   state.currentRated = true;
+  syncExportEndToNow(now);
   saveProgress();
   saveEvents();
 }
@@ -463,7 +496,7 @@ function matchingWeightPreset(weights) { return Object.keys(WEIGHT_PRESETS).find
 function syncWeightControls() { document.querySelectorAll("[data-weight-library]").forEach(input => { const id = input.dataset.weightLibrary; const value = state.weights[id] ?? 25; const active = state.selected.includes(id); input.value = value; input.disabled = !active; input.closest(".weight-control")?.classList.toggle("is-disabled", !active); const output = document.getElementById(`weight-value-${id}`); if (output) output.textContent = active ? `${value}%` : "未启用"; }); document.querySelectorAll("[data-preset]").forEach(button => button.classList.toggle("active", button.dataset.preset === state.weightPreset)); const saved = Boolean(state.customWeights); const matchesSaved = saved && Object.keys(LIBRARIES).every(id => state.weights[id] === state.customWeights[id]); const saveButton = document.getElementById("save-custom-weight"); if (saveButton) saveButton.textContent = saved ? "更新自定义" : "保存自定义"; const status = document.getElementById("custom-weight-status"); if (status) status.textContent = !saved ? "手动调整仅对当前分布生效" : (state.weightPreset === "custom" && !matchesSaved ? "本次调整尚未保存，点击更新自定义" : "可随时加载已保存的自定义分布"); }
 function cancelWeightAnimation() { if (state.weightAnimation) { cancelAnimationFrame(state.weightAnimation); state.weightAnimation = null; } }
 function animateWeightPreset(name, target) { cancelWeightAnimation(); const start = { ...state.weights }; const startedAt = performance.now(); const duration = 520; const step = now => { const progress = Math.min(1, (now - startedAt) / duration); const eased = 1 - Math.pow(1 - progress, 3); state.weights = Object.fromEntries(Object.keys(LIBRARIES).map(id => [id, Math.round((start[id] + (target[id] - start[id]) * eased) / 5) * 5])); syncWeightControls(); if (progress < 1) state.weightAnimation = requestAnimationFrame(step); else { state.weightAnimation = null; state.weights = { ...target }; state.weightPreset = name; saveWeights(); syncWeightControls(); refreshQueue(); } }; state.weightAnimation = requestAnimationFrame(step); }
-function applyWeightPreset(name) { if (name === "custom") { if (!state.customWeights) { state.weightPreset = "custom"; syncWeightControls(); return; } animateWeightPreset("custom", state.customWeights); return; } if (!WEIGHT_PRESETS[name]) return; animateWeightPreset(name, WEIGHT_PRESETS[name]); }
+function applyWeightPreset(name) { clearLookupContext(); if (name === "custom") { if (!state.customWeights) { state.weightPreset = "custom"; syncWeightControls(); return; } animateWeightPreset("custom", state.customWeights); return; } if (!WEIGHT_PRESETS[name]) return; animateWeightPreset(name, WEIGHT_PRESETS[name]); }
 function saveCurrentCustomWeights() { cancelWeightAnimation(); state.customWeights = { ...state.weights }; state.weightPreset = "custom"; saveCustomWeights(); saveWeights(); syncWeightControls(); }
 function updateLibraryCounts() { document.querySelectorAll("[data-library]").forEach(input => { const count = input.closest(".library-option")?.querySelector("small"); if (count) count.textContent = (state.data[input.dataset.library] || []).length.toLocaleString(); }); }
 
@@ -500,6 +533,7 @@ function rebuildLoadedWordIndex() {
   const currentKeys = state.queue.map(word => `${word.source}:${word.word}`);
   rebuildSelectedWordIndex();
   state.queue = state.queue.map((word, index) => selectedWordFor(word.word, word.source) || state.selectedWords.find(item => `${item.source}:${item.word}` === currentKeys[index]) || word);
+  if (state.lookupContext) state.lookupContext.queue = state.lookupContext.queue.map(word => selectedWordFor(word.word, word.source) || word);
 }
 async function fetchWithTimeout(file) {
   const controller = new AbortController();
@@ -593,6 +627,7 @@ function weightedSample(items, count) {
   return result;
 }
 function refreshQueue() {
+  if (state.lookupContext) return;
   if (state.mode === LOOP_REVIEW_MODE) { restoreLoopReviewSession(); return; }
   const words = allSelectedWords(); const due = words.filter(w => progressFor(w).due && progressFor(w).due <= Date.now());
   const eligible = state.mode === "review" ? due : words.filter(w => !progressFor(w).last || progressFor(w).last !== todayKey());
@@ -631,8 +666,8 @@ function renderCardSection(id, label, content) {
 }
 function renderCard() {
   const word = currentWord(); const total = state.queue.length; const progress = state.mode === LOOP_REVIEW_MODE ? (total ? `${state.loopReviewReviewedCount + 1} / ${total}` : "0 / 0") : state.mode === "review" ? (total ? `${Math.min(state.position + 1, total)} / ${total}` : "0 / 0") : `${todayLearnedCount()} / ${state.dailyTarget}`;
-  setText("queue-label", state.mode === "review" ? "到期复习" : state.mode === LOOP_REVIEW_MODE ? "循环训练" : state.mode === "quiz" ? "四选一测验" : "今日队列"); setText("queue-count", progress);
-  if (!word) { show("study-card", false); show("quiz-options", false); show("empty-state"); setText("empty-title", state.mode === LOOP_REVIEW_MODE ? "没有可循环复习的词" : "这一轮完成了"); setText("empty-description", state.mode === LOOP_REVIEW_MODE ? "所选时间段没有标记为“模糊”或“不认识”的单词，请调整时间范围。" : "换一个词库范围，或进入复习模式继续巩固。"); return; }
+  setText("queue-label", state.lookupContext ? "查阅词条" : state.mode === "review" ? "到期复习" : state.mode === LOOP_REVIEW_MODE ? "循环训练" : state.mode === "quiz" ? "四选一测验" : "今日队列"); setText("queue-count", progress); show("lookup-return", Boolean(state.lookupContext));
+  if (!word) { show("study-card", false); show("quiz-options", false); show("empty-state"); setText("empty-title", state.lookupContext ? "词条查阅结束" : state.mode === LOOP_REVIEW_MODE ? "没有可循环复习的词" : "这一轮完成了"); setText("empty-description", state.lookupContext ? "返回刚才的学习队列继续学习。" : state.mode === LOOP_REVIEW_MODE ? "所选时间段没有标记为“模糊”或“不认识”的单词，请调整时间范围。" : "换一个词库范围，或进入复习模式继续巩固。"); return; }
   setText("empty-title", "这一轮完成了"); setText("empty-description", "换一个词库范围，或进入复习模式继续巩固。");
   show("study-panel"); show("study-card"); show("empty-state", false); const card = document.getElementById("study-card"); card.classList.toggle("word-transition", state.animateCard); state.animateCard = false; const prompt = document.getElementById("word"); prompt.classList.toggle("meaning-prompt", state.direction === "zh-en" && !state.revealed); setText("word", state.direction === "zh-en" ? (meanings(word).join("；") || "暂无释义") : word.word); setText("word-phonetic", state.direction === "zh-en" && !state.revealed ? "" : phoneticFor(word)); setText("word-source", directionLabel()); setText("word-level", LIBRARIES[word.source].label); setText("word-index", String(state.position + 1).padStart(2, "0"));
   setText("answer-hint", ""); document.getElementById("answer-hint").classList.remove("is-correct", "is-wrong"); show("answer-hint", false);
@@ -656,11 +691,11 @@ function centerStudyPanelAfterChange() { requestAnimationFrame(() => { centerStu
 function next() { if (state.quizAdvanceTimer) { clearTimeout(state.quizAdvanceTimer); state.quizAdvanceTimer = null; } if (state.mode !== "quiz" && currentWord() && !state.currentRated) { setText("answer-hint", "请先选择掌握程度（不认识 / 模糊 / 认识）"); show("answer-hint"); return; } if (state.mode === LOOP_REVIEW_MODE) { state.loopReviewReviewedCount += 1; if (state.position < state.queue.length - 1) { state.position += 1; } else { state.queue = shuffle(state.loopReviewWords); state.position = 0; } state.loopReviewQueue = state.queue; state.loopReviewPosition = state.position; state.revealed = false; state.quizAnswered = false; state.currentRated = false; state.loopReviewRevealed = false; state.loopReviewQuizAnswered = false; state.loopReviewCurrentRated = false; state.animateCard = true; renderCard(); centerStudyPanelAfterChange(); return; } if (state.position < state.queue.length - 1) { state.position += 1; state.revealed = false; state.quizAnswered = false; state.currentRated = false; state.animateCard = true; renderCard(); centerStudyPanelAfterChange(); } else { state.queue = []; renderCard(); } }
 function reveal() { state.revealed = true; renderCard(); const definition = document.getElementById("definition"); definition.classList.remove("definition-flash"); requestAnimationFrame(() => { definition.classList.add("definition-flash"); centerStudyPanel(); scheduleCardFit(); window.setTimeout(scheduleCardFit, 360); }); }
 function updateStats() { const words = allSelectedWords(); const entries = Object.values(state.progress); const now = Date.now(); const due = words.filter(w => { const progress = progressFor(w); return progress?.due && progress.due <= now; }).length; const learned = todayLearnedCount(); const scored = entries.reduce((sum, p) => sum + p.correct + p.wrong, 0); const correct = entries.reduce((sum, p) => sum + p.correct, 0); setText("stat-learned", learned); setText("stat-due", due); setText("stat-accuracy", scored ? `${Math.round(correct / scored * 100)}%` : "0%"); setText("stat-total", words.length.toLocaleString()); const today = Math.min(learned, state.dailyTarget); setText("daily-count", today); setText("daily-target-label", state.dailyTarget); document.getElementById("daily-progress").style.width = `${Math.min(learned / state.dailyTarget * 100, 100)}%`; }
-function renderResults() { const list = document.getElementById("result-list"); const query = normalizeSearchText(state.search); if (!query) { list.innerHTML = "<div class='result-row'><span class='result-meaning'>输入英文单词、中文释义或短语开始查找</span></div>"; setText("result-count", ""); return; } const hits = state.searchIndex.map((entry, index) => ({ ...entry, index, score: searchScore(entry.fields, query) })).filter(entry => entry.score > 0).sort((a, b) => b.score - a.score || a.index - b.index).slice(0, 12); setText("result-count", `${hits.length} 条`); list.innerHTML = hits.length ? hits.map(({ word }) => `<button class="result-row" data-word="${escapeHtml(word.word)}" data-source="${escapeHtml(word.source)}"><span class="result-word">${escapeHtml(word.word)}</span><span class="result-meaning">${escapeHtml(meanings(word).join("；"))}</span><span class="result-source">${LIBRARIES[word.source].label}</span></button>`).join("") : "<div class='result-row'><span class='result-meaning'>没有找到匹配词条</span></div>"; list.querySelectorAll("button").forEach(button => button.addEventListener("click", () => { const match = selectedWordFor(button.dataset.word, button.dataset.source); if (match) { state.queue = [match]; state.position = 0; state.revealed = true; state.quizAnswered = false; state.currentRated = false; renderCard(); centerStudyPanelAfterChange(); } })); }
+function renderResults() { const list = document.getElementById("result-list"); const query = normalizeSearchText(state.search); if (!query) { list.innerHTML = "<div class='result-row'><span class='result-meaning'>输入英文单词、中文释义或短语开始查找</span></div>"; setText("result-count", ""); return; } const hits = state.searchIndex.map((entry, index) => ({ ...entry, index, score: searchScore(entry.fields, query) })).filter(entry => entry.score > 0).sort((a, b) => b.score - a.score || a.index - b.index).slice(0, 12); setText("result-count", `${hits.length} 条`); list.innerHTML = hits.length ? hits.map(({ word }) => `<button class="result-row" data-word="${escapeHtml(word.word)}" data-source="${escapeHtml(word.source)}"><span class="result-word">${escapeHtml(word.word)}</span><span class="result-meaning">${escapeHtml(meanings(word).join("；"))}</span><span class="result-source">${LIBRARIES[word.source].label}</span></button>`).join("") : "<div class='result-row'><span class='result-meaning'>没有找到匹配词条</span></div>"; list.querySelectorAll("button").forEach(button => button.addEventListener("click", () => { const match = selectedWordFor(button.dataset.word, button.dataset.source); if (match) openLookupWord(match); })); }
 function escapeHtml(value) { return String(value).replace(/[&<>\"]/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\\": "&#92;", '"': "&quot;" }[char])); }
 
 function localDateTimeValue(date) { const pad = value => String(value).padStart(2, "0"); return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`; }
-function setDefaultExportRange() { const now = new Date(); const start = new Date(now); start.setHours(0, 0, 0, 0); document.getElementById("export-start").value = localDateTimeValue(start); document.getElementById("export-end").value = localDateTimeValue(now); syncDateTimeDisplays(); }
+function setDefaultExportRange() { const now = new Date(); const start = new Date(now); start.setHours(0, 0, 0, 0); state.exportEndAuto = true; document.getElementById("export-start").value = localDateTimeValue(start); document.getElementById("export-end").value = localDateTimeValue(now); syncDateTimeDisplays(); }
 function exportEvents() { const startValue = document.getElementById("export-start").value; const endValue = document.getElementById("export-end").value; const start = new Date(startValue).getTime(); const end = new Date(endValue).getTime(); if (!startValue || !endValue || Number.isNaN(start) || Number.isNaN(end) || start > end) return []; return state.events.filter(event => event.timestamp >= start && event.timestamp <= end).sort((a, b) => a.timestamp - b.timestamp); }
 function ratingLabel(rating) { return ({ easy: "认识", mid: "模糊", hard: "不认识", skip: "跳过" })[rating] || rating; }
 function eventRows(events = exportEvents()) { const byWord = new Map(); events.forEach(event => { const word = selectedWordFor(event.word, event.source); if (word) byWord.set(word.word, { word, rating: event.rating, timestamp: event.timestamp }); }); return [...byWord.values()]; }
@@ -673,17 +708,17 @@ function renderExportPreview() {
   setText("export-page-info", totalPages ? `第 ${state.exportPage} / ${totalPages} 页 · 每页 ${EXPORT_PAGE_SIZE} 条` : "第 0 / 0 页"); const pageInput = document.getElementById("export-page-input"); pageInput.value = String(state.exportPage); pageInput.max = String(Math.max(1, totalPages)); document.getElementById("export-prev").disabled = !totalPages || state.exportPage <= 1; document.getElementById("export-next").disabled = !totalPages || state.exportPage >= totalPages;
 }
 function csvCell(value) { return `"${String(value).replace(/"/g, '""')}"`; }
-function exportCsv() { const rows = filteredExportRows(eventRows()).map(rowData); if (!rows.length) { setStatus("当前筛选范围没有记录", false); return; } const header = ["词汇", "掌握程度", "释义", "常用短语"]; const content = String.fromCharCode(0xfeff) + [header, ...rows.map(row => [row.word, row.rating, row.meanings, row.phrases])].map(row => row.map(csvCell).join(",")).join(String.fromCharCode(13, 10)); const blob = new Blob([content], { type: "text/csv;charset=utf-8" }); const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = `ELP-学习词汇-${todayKey()}.csv`; link.click(); URL.revokeObjectURL(url); setStatus(`已导出 ${rows.length} 个词`); }
+function exportCsv() { syncExportEndToNow(); const rows = filteredExportRows(eventRows()).map(rowData); if (!rows.length) { setStatus("当前筛选范围没有记录", false); return; } const header = ["词汇", "掌握程度", "释义", "常用短语"]; const content = String.fromCharCode(0xfeff) + [header, ...rows.map(row => [row.word, row.rating, row.meanings, row.phrases])].map(row => row.map(csvCell).join(",")).join(String.fromCharCode(13, 10)); const blob = new Blob([content], { type: "text/csv;charset=utf-8" }); const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = `ELP-学习词汇-${todayKey()}.csv`; link.click(); URL.revokeObjectURL(url); setStatus(`已导出 ${rows.length} 个词`); }
 function setExportPage(page) { const totalPages = Math.ceil(filteredExportRows(eventRows()).length / EXPORT_PAGE_SIZE); state.exportPage = totalPages ? Math.min(Math.max(1, Math.round(Number(page) || 1)), totalPages) : 1; renderExportPreview(); }
 
-document.querySelectorAll("[data-library]").forEach(input => input.addEventListener("change", () => { state.selected = [...document.querySelectorAll("[data-library]:checked")].map(item => item.dataset.library); rebuildSelectedWordIndex(); syncWeightControls(); refreshQueue(); updateStats(); renderResults(); renderQuizMistakes(); }));
+document.querySelectorAll("[data-library]").forEach(input => input.addEventListener("change", () => { clearLookupContext(); state.selected = [...document.querySelectorAll("[data-library]:checked")].map(item => item.dataset.library); rebuildSelectedWordIndex(); syncWeightControls(); refreshQueue(); updateStats(); renderResults(); renderQuizMistakes(); }));
 document.querySelectorAll("[data-weight-library]").forEach(input => input.addEventListener("input", event => { cancelWeightAnimation(); state.weights[event.target.dataset.weightLibrary] = Number(event.target.value); state.weightPreset = "custom"; syncWeightControls(); }));
-document.querySelectorAll("[data-weight-library]").forEach(input => input.addEventListener("change", () => refreshQueue()));
+document.querySelectorAll("[data-weight-library]").forEach(input => input.addEventListener("change", () => { clearLookupContext(); refreshQueue(); }));
 document.querySelectorAll("[data-preset]").forEach(button => button.addEventListener("click", () => applyWeightPreset(button.dataset.preset)));
 document.getElementById("save-custom-weight").addEventListener("click", saveCurrentCustomWeights);
-document.querySelectorAll("[data-mode]").forEach(button => button.addEventListener("click", () => { const nextMode = button.dataset.mode; if (state.mode === LOOP_REVIEW_MODE && nextMode !== LOOP_REVIEW_MODE) saveLoopReviewSession(); document.querySelectorAll("[data-mode]").forEach(item => item.classList.remove("active")); button.classList.add("active"); state.mode = nextMode; setText("mode-title", modeTitle(state.mode)); syncLoopReviewControls(); if (state.mode === LOOP_REVIEW_MODE) { if (!restoreLoopReviewSession()) applyLoopReviewRange(); } else refreshQueue(); }));
+document.querySelectorAll("[data-mode]").forEach(button => button.addEventListener("click", () => { const nextMode = button.dataset.mode; clearLookupContext(); if (state.mode === LOOP_REVIEW_MODE && nextMode !== LOOP_REVIEW_MODE) saveLoopReviewSession(); document.querySelectorAll("[data-mode]").forEach(item => item.classList.remove("active")); button.classList.add("active"); state.mode = nextMode; setText("mode-title", modeTitle(state.mode)); syncLoopReviewControls(); if (state.mode === LOOP_REVIEW_MODE) { if (!restoreLoopReviewSession()) applyLoopReviewRange(); } else refreshQueue(); }));
 document.querySelectorAll("[data-direction]").forEach(button => button.addEventListener("click", () => { state.direction = button.dataset.direction; saveDirection(); syncDirectionButtons(); state.revealed = false; state.quizAnswered = false; renderCard(); }));
-function commitDailyTarget(event) { applyDailyTarget(event.target.value); refreshQueue(); updateStats(); }
+function commitDailyTarget(event) { clearLookupContext(); applyDailyTarget(event.target.value); refreshQueue(); updateStats(); }
 document.getElementById("daily-target").addEventListener("change", commitDailyTarget); document.getElementById("daily-target").addEventListener("blur", commitDailyTarget);
 document.getElementById("start-loop-review").addEventListener("click", applyLoopReviewRange);
 document.querySelectorAll("[data-datetime-target]").forEach(button => button.addEventListener("click", () => openDateTimeDialog(button.dataset.datetimeTarget)));
@@ -700,10 +735,10 @@ document.getElementById("merge-learning-data-file").addEventListener("change", e
 document.getElementById("merge-confirm").addEventListener("click", confirmMerge);
 document.getElementById("merge-cancel").addEventListener("click", () => { state.pendingMerge = null; document.getElementById("merge-dialog").close(); });
 document.getElementById("merge-close").addEventListener("click", () => { state.pendingMerge = null; document.getElementById("merge-dialog").close(); });
-document.getElementById("reveal-button").addEventListener("click", reveal); document.getElementById("retry-load").addEventListener("click", loadData); document.querySelectorAll("[data-rating]").forEach(button => button.addEventListener("click", () => { markProgress(currentWord(), button.dataset.rating); next(); schedulePostRatingRefresh(); }));
+document.getElementById("reveal-button").addEventListener("click", reveal); document.getElementById("retry-load").addEventListener("click", loadData); document.getElementById("return-to-learning").addEventListener("click", returnToLearningQueue); document.querySelectorAll("[data-rating]").forEach(button => button.addEventListener("click", () => { markProgress(currentWord(), button.dataset.rating); next(); schedulePostRatingRefresh(); }));
 document.getElementById("word-search-form").addEventListener("submit", event => { event.preventDefault(); centerSearchResults(); }); document.getElementById("search-input").addEventListener("input", event => { state.search = event.target.value; renderResults(); });
-document.getElementById("export-refresh").addEventListener("click", () => { state.exportPage = 1; renderExportPreview(); }); document.getElementById("export-csv").addEventListener("click", exportCsv); document.getElementById("export-start").addEventListener("change", () => { state.exportPage = 1; renderExportPreview(); }); document.getElementById("export-end").addEventListener("change", () => { state.exportPage = 1; renderExportPreview(); }); document.getElementById("export-search").addEventListener("input", event => { state.exportQuery = event.target.value; state.exportPage = 1; renderExportPreview(); }); document.querySelectorAll("[data-export-rating]").forEach(input => input.addEventListener("change", () => { state.exportRatings = [...document.querySelectorAll("[data-export-rating]:checked")].map(item => item.value); state.exportPage = 1; renderExportPreview(); })); document.getElementById("export-prev").addEventListener("click", () => setExportPage(state.exportPage - 1)); document.getElementById("export-next").addEventListener("click", () => setExportPage(state.exportPage + 1)); document.getElementById("export-page-go").addEventListener("click", () => setExportPage(document.getElementById("export-page-input").value)); document.getElementById("export-page-input").addEventListener("keydown", event => { if (event.key === "Enter") setExportPage(event.target.value); });
-function clearLearningData() { if (!confirm("确定清空本机学习记录吗？此操作不可撤销，建议先导出学习数据。")) return; state.progress = {}; state.events = []; state.quizMistakes = {}; state.parentBackupIds = []; saveProgress(); saveEvents(); saveQuizMistakes(); saveParentBackupIds(); refreshQueue(); updateStats(); renderQuizMistakes(); renderExportPreview(); setDataBackupStatus("学习记录已清空"); }
+document.getElementById("export-refresh").addEventListener("click", () => { syncExportEndToNow(); state.exportPage = 1; renderExportPreview(); }); document.getElementById("export-csv").addEventListener("click", exportCsv); document.getElementById("export-start").addEventListener("change", () => { state.exportPage = 1; renderExportPreview(); }); document.getElementById("export-end").addEventListener("change", () => { state.exportPage = 1; renderExportPreview(); }); document.getElementById("export-search").addEventListener("input", event => { state.exportQuery = event.target.value; state.exportPage = 1; renderExportPreview(); }); document.querySelectorAll("[data-export-rating]").forEach(input => input.addEventListener("change", () => { state.exportRatings = [...document.querySelectorAll("[data-export-rating]:checked")].map(item => item.value); state.exportPage = 1; renderExportPreview(); })); document.getElementById("export-prev").addEventListener("click", () => setExportPage(state.exportPage - 1)); document.getElementById("export-next").addEventListener("click", () => setExportPage(state.exportPage + 1)); document.getElementById("export-page-go").addEventListener("click", () => setExportPage(document.getElementById("export-page-input").value)); document.getElementById("export-page-input").addEventListener("keydown", event => { if (event.key === "Enter") setExportPage(event.target.value); });
+function clearLearningData() { if (!confirm("确定清空本机学习记录吗？此操作不可撤销，建议先导出学习数据。")) return; clearLookupContext(); state.progress = {}; state.events = []; state.quizMistakes = {}; state.parentBackupIds = []; saveProgress(); saveEvents(); saveQuizMistakes(); saveParentBackupIds(); refreshQueue(); updateStats(); renderQuizMistakes(); renderExportPreview(); setDataBackupStatus("学习记录已清空"); }
 document.getElementById("clear-learning-data").addEventListener("click", clearLearningData);
 document.addEventListener("keydown", event => { if (event.target.matches("input")) return; if (event.code === "Space") { event.preventDefault(); if (!state.revealed) reveal(); } if (event.key === "Enter" && state.revealed) next(); if (state.revealed && state.mode !== "quiz" && ["1", "2", "3"].includes(event.key)) { markProgress(currentWord(), ({ "1": "hard", "2": "mid", "3": "easy" })[event.key]); next(); schedulePostRatingRefresh(); } });
 window.addEventListener("resize", scheduleCardFit);
