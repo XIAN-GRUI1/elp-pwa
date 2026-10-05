@@ -142,11 +142,17 @@
             <div class="section-kicker">当前练习</div>
             <h2 id="mode-title">主动学习</h2>
           </div>
-          <form id="word-search-form" class="search-box" role="search">
-            <span aria-hidden="true">⌕</span>
-            <input id="search-input" type="search" aria-label="搜索英文单词、中文释义或短语" placeholder="搜索英文单词、中文释义或短语">
-            <button id="search-button" class="search-submit" type="submit">搜索</button>
-          </form>
+          <div class="search-tools">
+            <form id="word-search-form" class="search-box" role="search">
+              <span aria-hidden="true">⌕</span>
+              <input id="search-input" type="search" aria-label="搜索英文单词、中文释义或短语" placeholder="搜索英文单词、中文释义或短语">
+              <button id="search-button" class="search-submit" type="submit">搜索</button>
+            </form>
+            <label class="search-match-option" title="未勾选时使用关键字匹配">
+              <input id="search-exact" type="checkbox" aria-label="全字匹配，未选中时使用关键字匹配">
+              <span>全字匹配</span>
+            </label>
+          </div>
         </div>
 
         <section id="study-panel" class="study-panel">
@@ -173,7 +179,7 @@
           </div>
           <div id="quiz-options" class="quiz-options is-hidden"></div>
           <div id="lookup-return" class="lookup-return is-hidden"><button id="return-to-learning" class="button button-outline" type="button">返回刚才的学习队列</button></div>
-          <div id="empty-state" class="empty-state is-hidden"><div class="empty-icon">✓</div><h3 id="empty-title">这一轮完成了</h3><p id="empty-description">换一个词库范围，或进入复习模式继续巩固。</p></div>
+          <div id="empty-state" class="empty-state is-hidden"><div class="empty-icon">✓</div><h3 id="empty-title">这一轮完成了</h3><p id="empty-description">换一个词库范围，或进入复习模式继续巩固。</p><button id="continue-learning" class="button button-primary is-hidden" type="button">继续学习</button></div>
         </section>
 
         <section class="stats-grid">
@@ -194,6 +200,7 @@
         <section class="lookup-section">
           <div class="lookup-heading"><div><div class="section-kicker">快速查词</div><h3>当前词库中的匹配结果</h3></div><span id="result-count">0 条</span></div>
           <div id="result-list" class="result-list"></div>
+          <div id="search-pagination" class="search-pagination is-hidden" aria-label="搜索结果分页"><button id="search-prev" class="button button-outline" type="button">上一页</button><span id="search-page-info">第 1 / 1 页</span><button id="search-next" class="button button-outline" type="button">下一页</button></div>
         </section>
 
         <section class="export-section">
