@@ -1,4 +1,4 @@
-const SHELL_CACHE_NAME = "elp-pwa-shell-v25";
+const SHELL_CACHE_NAME = "elp-pwa-shell-v26";
 // Bump this only when the dictionary assets themselves change.
 const DATA_CACHE_NAME = "elp-pwa-data-v1";
 const LEGACY_CACHE_PREFIX = "elp-pwa-v";

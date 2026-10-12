@@ -1424,7 +1424,7 @@ document.getElementById("direction-ratio").addEventListener("input", event => {
 document.getElementById("direction-ratio").addEventListener("change", event => updateDirectionRatio(event.target.value));
 document.querySelectorAll("[data-spelling-scope]").forEach(button => button.addEventListener("click", () => { state.spellingScope = button.dataset.spellingScope === "learned" ? "learned" : "library"; syncSpellingControls(); refreshQueue(); }));
 document.querySelectorAll("[data-spelling-kind]").forEach(button => button.addEventListener("click", () => { state.spellingKind = button.dataset.spellingKind === "partial" ? "partial" : "full"; syncSpellingControls(); refreshQueue(); }));
-document.getElementById("spelling-form").addEventListener("submit", checkSpelling);
+document.getElementById("spelling-card-content").addEventListener("submit", checkSpelling);
 document.getElementById("spelling-reveal").addEventListener("click", revealSpellingAnswer);
 document.getElementById("spelling-next").addEventListener("click", next);
 document.getElementById("spelling-input").addEventListener("input", event => {
