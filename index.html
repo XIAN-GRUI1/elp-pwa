@@ -36,6 +36,8 @@
           <label class="library-option"><input type="checkbox" data-library="postgrad" checked><span>考研</span><small>9,602</small></label>
           <label class="library-option"><input type="checkbox" data-library="toefl" checked><span>TOEFL</span><small>13,477</small></label>
           <label class="library-option"><input type="checkbox" data-library="sat" checked><span>SAT</span><small>8,887</small></label>
+          <label class="library-option"><input type="checkbox" data-library="private"><span>自建词库</span><small id="private-library-count">0</small></label>
+          <button id="manage-private-library" class="button button-outline private-library-manage" type="button">编辑自建词库</button>
         </section>
 
         <section class="side-section weight-section">
@@ -53,6 +55,7 @@
             <label class="weight-control"><span><b>考研</b><output id="weight-value-postgrad">25%</output></span><input type="range" min="0" max="100" step="5" value="25" data-weight-library="postgrad"></label>
             <label class="weight-control"><span><b>TOEFL</b><output id="weight-value-toefl">25%</output></span><input type="range" min="0" max="100" step="5" value="25" data-weight-library="toefl"></label>
             <label class="weight-control"><span><b>SAT</b><output id="weight-value-sat">25%</output></span><input type="range" min="0" max="100" step="5" value="25" data-weight-library="sat"></label>
+            <label class="weight-control"><span><b>自建</b><output id="weight-value-private">25%</output></span><input type="range" min="0" max="100" step="5" value="25" data-weight-library="private"></label>
           </div>
           <div class="weight-actions"><button id="save-custom-weight" class="button button-outline">保存自定义</button><span id="custom-weight-status">手动调整仅对当前分布生效</span></div>
           <p>按相对权重归一化，不要求总和为 100%；权重越高，下一轮抽到该词库的机会越大。</p>
@@ -65,6 +68,7 @@
             <button class="mode-button" data-mode="quiz" role="tab">测验</button>
             <button class="mode-button" data-mode="review" role="tab">复习</button>
             <button class="mode-button" data-mode="loop-review" role="tab">循环复习</button>
+            <button class="mode-button" data-mode="spelling" role="tab">拼写</button>
           </div>
         </section>
 
@@ -106,12 +110,58 @@
           </div>
         </dialog>
 
+        <dialog id="private-library-dialog" class="private-library-dialog">
+          <div class="private-library-dialog-inner">
+            <div class="datetime-dialog-heading"><strong>自建词库</strong><button id="private-library-close" class="button button-quiet" type="button" aria-label="关闭">×</button></div>
+            <p id="private-library-readiness" class="private-library-readiness" role="status"></p>
+            <button id="retry-private-library-index" class="button button-outline private-library-retry is-hidden" type="button">重试加载内置词库</button>
+            <div class="private-library-tabs" role="tablist" aria-label="词库编辑方式">
+              <button class="private-library-tab active" type="button" data-private-tab="single" aria-pressed="true">单个编辑</button>
+              <button class="private-library-tab" type="button" data-private-tab="batch" aria-pressed="false">批量导入</button>
+            </div>
+            <section id="private-single-view" class="private-single-view">
+              <form id="private-word-form" class="private-word-form">
+                <input id="private-word-original" type="hidden">
+                <label><span>英文单词 *</span><input id="private-word" type="text" required autocomplete="off" autocapitalize="none" placeholder="例如 abandon"></label>
+                <label><span>中文释义 *</span><textarea id="private-meaning" required rows="3" placeholder="每行一条释义"></textarea></label>
+                <label><span>词性</span><input id="private-type" type="text" placeholder="例如 v.、n.、adj."></label>
+                <div class="private-phonetic-fields">
+                  <label><span>美式音标</span><input id="private-phonetic-us" type="text" placeholder="可留空"></label>
+                  <label><span>英式音标</span><input id="private-phonetic-uk" type="text" placeholder="可留空"></label>
+                </div>
+                <label><span>常用短语</span><textarea id="private-phrases" rows="3" placeholder="每行一条：英文短语 | 中文释义"></textarea></label>
+                <label><span>例句</span><textarea id="private-sentences" rows="3" placeholder="每行一条：英文例句 | 中文翻译"></textarea></label>
+                <div class="private-form-actions"><button id="private-word-save" class="button button-primary" type="submit">保存词条</button><button id="private-word-reset" class="button button-outline" type="button">清空表单</button></div>
+                <p id="private-word-status" class="private-word-status" role="status" aria-live="polite"></p>
+              </form>
+              <section class="private-word-list-section">
+                <div class="private-list-heading"><strong>已有词条</strong><span id="private-word-list-count">0 个</span></div>
+                <input id="private-word-search" type="search" aria-label="筛选自建词条" placeholder="筛选单词或释义">
+                <div id="private-word-list" class="private-word-list"></div>
+              </section>
+            </section>
+            <section id="private-batch-view" class="private-batch-view is-hidden">
+              <div class="private-template-actions"><button id="private-download-csv-template" class="button button-outline" type="button">下载表格模板</button><button id="private-download-json-template" class="button button-outline" type="button">下载 JSON 模板</button></div>
+              <label class="private-import-file"><span>选择导入文件</span><input id="private-import-file" type="file" accept=".csv,.tsv,.json,text/csv,text/tab-separated-values,application/json"></label>
+              <p class="private-import-guide">CSV/TSV 列名：单词、中文释义、词性、美式音标、英式音标、短语、例句。短语和例句每项用“ | ”分隔译文，多项用分号分隔。JSON 词条使用 word、translations、phonetics、phrases、sentences 字段。</p>
+              <div id="private-import-preview" class="private-import-preview" role="status" aria-live="polite">选择 CSV、TSV 或 JSON 文件以预览。</div>
+              <button id="private-import-commit" class="button button-primary" type="button" disabled>导入有效词条</button>
+            </section>
+          </div>
+        </dialog>
+
         <section class="side-section">
           <div class="section-kicker">背诵方向</div>
           <div class="mode-switch direction-switch" role="group">
-            <button class="mode-button active" data-direction="en-zh">英 → 中</button>
-            <button class="mode-button" data-direction="zh-en">中 → 英</button>
+            <button class="mode-button active" type="button" data-direction="en-zh" aria-pressed="true">英→中</button>
+            <button class="mode-button" type="button" data-direction="zh-en" aria-pressed="false">中→英</button>
+            <button class="mode-button" type="button" data-direction="random" aria-pressed="false">随机</button>
           </div>
+          <label id="direction-ratio-control" class="direction-ratio-control is-hidden">
+            <span class="direction-ratio-heading"><span>中 → 英</span><output id="direction-zh-ratio">75%</output></span>
+            <input id="direction-ratio" type="range" min="0" max="100" step="1" value="75" aria-label="中文释义到英文单词的比例">
+            <span class="direction-ratio-secondary">英 → 中 <b id="direction-en-ratio">25%</b></span>
+          </label>
         </section>
 
         <section class="side-section side-tip">
@@ -132,7 +182,7 @@
             <input id="learning-data-file" class="is-hidden" type="file" accept="application/json,.json">
             <input id="merge-learning-data-file" class="is-hidden" type="file" accept="application/json,.json">
           </div>
-          <p id="data-backup-status">包含学习记录、历史词汇和词库频率偏好。</p>
+          <p id="data-backup-status">包含学习记录、历史词汇、自建词条和词库频率偏好。</p>
         </section>
       </aside>
 
@@ -148,38 +198,75 @@
               <input id="search-input" type="search" aria-label="搜索英文单词、中文释义或短语" placeholder="搜索英文单词、中文释义或短语">
               <button id="search-button" class="search-submit" type="submit">搜索</button>
             </form>
-            <label class="search-match-option" title="未勾选时使用关键字匹配">
-              <input id="search-exact" type="checkbox" aria-label="全字匹配，未选中时使用关键字匹配">
-              <span>全字匹配</span>
-            </label>
+            <div class="search-options">
+              <div class="search-logic" role="group" aria-label="多关键词逻辑">
+                <button class="search-logic-button active" type="button" data-search-logic="all" aria-pressed="true" title="交集：全部关键词都需命中">全部关键词</button>
+                <button class="search-logic-button" type="button" data-search-logic="any" aria-pressed="false" title="并集：任一关键词命中即可">任一关键词</button>
+              </div>
+              <label class="search-match-option" title="按完整词条或字段匹配">
+                <input id="search-exact" type="checkbox" aria-label="全字匹配">
+                <span>全字匹配</span>
+              </label>
+            </div>
           </div>
         </div>
 
         <section id="study-panel" class="study-panel">
           <div class="study-meta"><span id="queue-label">今日队列</span><span id="queue-count">0 / 0</span></div>
+          <div id="spelling-controls" class="spelling-controls is-hidden">
+            <div class="spelling-control-group">
+              <span>练习范围</span>
+              <div class="mode-switch spelling-options" role="group" aria-label="拼写练习范围">
+                <button class="mode-button active" type="button" data-spelling-scope="library" aria-pressed="true">所选词库</button>
+                <button class="mode-button" type="button" data-spelling-scope="learned" aria-pressed="false">已学词汇</button>
+              </div>
+            </div>
+            <div class="spelling-control-group">
+              <span>拼写方式</span>
+              <div class="mode-switch spelling-options" role="group" aria-label="拼写方式">
+                <button class="mode-button active" type="button" data-spelling-kind="full" aria-pressed="true">全拼</button>
+                <button class="mode-button" type="button" data-spelling-kind="partial" aria-pressed="false">部分拼</button>
+              </div>
+            </div>
+          </div>
           <div id="study-card" class="study-card">
             <div class="word-line"><span id="word-level" class="level-tag">CET6</span><span id="word-index" class="word-index">01</span></div>
-            <div id="word" class="word">加载中</div>
-            <div id="word-phonetic" class="word-phonetic">音标加载中</div>
-            <div id="word-source" class="word-source">English word</div>
-            <div id="definition" class="definition is-hidden"></div>
-            <details id="etymology" class="etymology card-section is-hidden"></details>
-            <details id="phrases" class="phrases card-section is-hidden"></details>
-            <details id="sentences" class="sentences card-section is-hidden"></details>
-            <div id="answer-hint" class="answer-hint is-hidden"></div>
-            <div class="card-actions">
-              <button id="reveal-button" class="button button-primary">显示释义 <span class="key-hint">Space</span></button>
-              <button id="retry-load" class="button button-primary is-hidden" type="button">重试加载</button>
+            <div id="standard-card-content" class="standard-card-content">
+              <div id="word" class="word">加载中</div>
+              <div id="word-phonetic" class="word-phonetic">音标加载中</div>
+              <div id="word-source" class="word-source">English word</div>
+              <div id="definition" class="definition is-hidden"></div>
+              <details id="etymology" class="etymology card-section is-hidden"></details>
+              <details id="phrases" class="phrases card-section is-hidden"></details>
+              <details id="sentences" class="sentences card-section is-hidden"></details>
+              <div id="answer-hint" class="answer-hint is-hidden"></div>
+              <div class="card-actions">
+                <button id="reveal-button" class="button button-primary">显示释义 <span class="key-hint">Space</span></button>
+                <button id="retry-load" class="button button-primary is-hidden" type="button">重试加载</button>
+              </div>
+              <div id="rating-actions" class="rating-actions is-hidden">
+                <button class="rating-button rating-hard" data-rating="hard"><span>不认识</span><small>1</small></button>
+                <button class="rating-button rating-mid" data-rating="mid"><span>模糊</span><small>2</small></button>
+                <button class="rating-button rating-easy" data-rating="easy"><span>认识</span><small>3</small></button>
+              </div>
             </div>
-            <div id="rating-actions" class="rating-actions is-hidden">
-              <button class="rating-button rating-hard" data-rating="hard"><span>不认识</span><small>1</small></button>
-              <button class="rating-button rating-mid" data-rating="mid"><span>模糊</span><small>2</small></button>
-              <button class="rating-button rating-easy" data-rating="easy"><span>认识</span><small>3</small></button>
-            </div>
+            <form id="spelling-card-content" class="spelling-card-content is-hidden">
+              <div id="spelling-meaning" class="spelling-meaning"></div>
+              <div id="spelling-pattern" class="spelling-pattern is-hidden" aria-label="单词缺字提示"></div>
+              <label class="spelling-entry"><span id="spelling-entry-label">英文拼写</span><input id="spelling-input" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="done"></label>
+              <label class="spelling-fuzzy"><input id="spelling-fuzzy" type="checkbox"><span>拼写模糊</span></label>
+              <div id="spelling-answer" class="spelling-answer is-hidden"></div>
+              <div id="spelling-feedback" class="spelling-feedback" role="status" aria-live="polite"></div>
+              <div class="spelling-actions">
+                <button id="spelling-check" class="button button-primary" type="submit">校正拼写</button>
+                <button id="spelling-reveal" class="button button-outline" type="button">揭示答案</button>
+                <button id="spelling-next" class="button button-primary is-hidden" type="button">下一个</button>
+              </div>
+            </form>
           </div>
           <div id="quiz-options" class="quiz-options is-hidden"></div>
           <div id="lookup-return" class="lookup-return is-hidden"><button id="return-to-learning" class="button button-outline" type="button">返回刚才的学习队列</button></div>
-          <div id="empty-state" class="empty-state is-hidden"><div class="empty-icon">✓</div><h3 id="empty-title">这一轮完成了</h3><p id="empty-description">换一个词库范围，或进入复习模式继续巩固。</p><button id="continue-learning" class="button button-primary is-hidden" type="button">继续学习</button></div>
+          <div id="empty-state" class="empty-state is-hidden"><div class="empty-icon">✓</div><h3 id="empty-title">这一轮完成了</h3><p id="empty-description">换一个词库范围，或进入复习模式继续巩固。</p><button id="continue-learning" class="button button-primary is-hidden" type="button">继续学习</button><button id="continue-spelling" class="button button-primary is-hidden" type="button">继续练习</button></div>
         </section>
 
         <section class="stats-grid">
