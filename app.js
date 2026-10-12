@@ -57,6 +57,7 @@ state.supplementLoadPromise = null;
 state.builtInWordSet = new Set();
 state.pendingPrivateImport = null;
 state.privateEditorTab = "single";
+state.failedLibraryIds = [];
 state.directionRatio = loadDirectionRatio();
 state.queueDirections = [];
 state.loopReviewQueueDirections = [];
@@ -720,7 +721,7 @@ async function loadSupplementData() {
   } catch (error) { console.warn(`Optional etymology supplement unavailable: ${ETYMOLOGY_FILES.cet6}`, error); }
   try { await loadPhonetics(); } catch (error) { console.warn("Optional phonetics unavailable", error); }
   rebuildLoadedWordIndex();
-  setStatus("词库已就绪");
+  updateLibraryLoadStatus(true);
   updateStats(); renderResults(); renderQuizMistakes(); renderExportPreview(); renderCard();
 }
 function rebuildLoadedWordIndex() {
@@ -757,40 +758,82 @@ async function loadLibrary(id) {
     return false;
   }
 }
+function updateLibraryLoadStatus(supplementsLoaded = false) {
+  const failed = state.failedLibraryIds;
+  show("retry-load", failed.length > 0);
+  if (failed.length) setStatus(`部分词库未加载：${failed.map(id => LIBRARIES[id].label).join("、")}`, false);
+  else setStatus(supplementsLoaded ? "词库已就绪" : "基础词库已就绪");
+}
 function showLoadError() {
-  setStatus("词库暂时无法加载", false);
+  updateLibraryLoadStatus(false);
+  if (!state.failedLibraryIds.length) setStatus("词库暂时无法加载", false);
   setText("word", "暂时无法加载词库");
   setText("word-phonetic", "请检查网络连接");
-  setText("word-source", "加载失败后可重试");
-  setText("definition", "词库文件未能加载。请检查网络后点击“重试加载”，无需重新安装 PWA。");
+  setText("word-source", "检查网络后可重试未加载词库");
+  setText("definition", "词库文件未能加载。请检查网络后重试未加载词库，无需重新安装 PWA。");
   show("definition"); show("reveal-button", false); show("retry-load", true);
 }
 async function loadData() {
+  const primaryIds = Object.keys(LIBRARIES).filter(id => id !== "private");
+  const attempted = new Set([INITIAL_LIBRARY]);
+  state.failedLibraryIds = [];
   show("retry-load", false);
   setStatus("正在加载 CET6");
   const initialLoaded = await loadLibrary(INITIAL_LIBRARY);
   if (!initialLoaded) {
-    for (const id of Object.keys(LIBRARIES).filter(item => item !== INITIAL_LIBRARY)) {
-      if (await loadLibrary(id)) break;
-    }
+    const fallbackIds = primaryIds.filter(id => id !== INITIAL_LIBRARY);
+    fallbackIds.forEach(id => attempted.add(id));
+    await Promise.all(fallbackIds.map(loadLibrary));
   }
-  if (!Object.keys(LIBRARIES).some(id => id !== "private" && Array.isArray(state.data[id]))) { showLoadError(); return; }
+  if (!primaryIds.some(id => Array.isArray(state.data[id]))) {
+    state.failedLibraryIds = primaryIds;
+    showLoadError();
+    return;
+  }
+  if (!initialLoaded) state.failedLibraryIds = primaryIds.filter(id => !Array.isArray(state.data[id]));
   initialiseLoadedData();
-  setStatus("基础词库已就绪");
-  const backgroundLibraries = Object.keys(LIBRARIES).filter(id => !state.data[id]);
+  const backgroundLibraries = primaryIds.filter(id => !state.data[id] && !attempted.has(id));
   if (backgroundLibraries.length) setStatus("基础词库后台加载中");
-  Promise.all(backgroundLibraries.map(loadLibrary)).then(() => {
+  else updateLibraryLoadStatus(false);
+  const primaryLoadPromise = Promise.all(backgroundLibraries.map(loadLibrary)).then(() => {
+    state.failedLibraryIds = primaryIds.filter(id => !Array.isArray(state.data[id]));
     rebuildLoadedWordIndex();
     updateLibraryCounts();
     refreshQueue();
     updateStats(); renderResults(); renderQuizMistakes(); renderExportPreview();
-    setStatus("词库已就绪");
+    updateLibraryLoadStatus(false);
   });
-  state.supplementLoadPromise = new Promise(resolve => window.setTimeout(resolve, 1200)).then(() => loadSupplementData()).catch(error => {
+  state.supplementLoadPromise = primaryLoadPromise.then(() => loadSupplementData()).catch(error => {
     console.warn("Optional dictionary data unavailable", error);
     state.builtInSupplementIndexReady = true;
     rebuildLoadedWordIndex();
+    updateLibraryLoadStatus(true);
   });
+}
+async function retryFailedLibraries() {
+  if (!state.failedLibraryIds.length) return loadData();
+  const ids = [...state.failedLibraryIds];
+  state.builtInSupplementIndexReady = false;
+  show("retry-load", false);
+  setStatus(`正在重试：${ids.map(id => LIBRARIES[id].label).join("、")}`);
+  const results = await Promise.all(ids.map(loadLibrary));
+  state.failedLibraryIds = Object.keys(LIBRARIES).filter(id => id !== "private" && !Array.isArray(state.data[id]));
+  rebuildLoadedWordIndex();
+  updateLibraryCounts();
+  refreshQueue();
+  updateStats(); renderResults(); renderQuizMistakes(); renderExportPreview();
+  if (results.some(Boolean)) {
+    state.supplementLoadPromise = loadSupplementData().catch(error => {
+      console.warn("Optional dictionary data unavailable", error);
+      state.builtInSupplementIndexReady = true;
+      rebuildLoadedWordIndex();
+      updateLibraryLoadStatus(true);
+    });
+  } else {
+    state.builtInSupplementIndexReady = true;
+    rebuildLoadedWordIndex();
+    updateLibraryLoadStatus(true);
+  }
 }
 async function loadPhonetics() {
   await Promise.all(Object.entries(PHONETIC_FILES).map(async ([id, file]) => {
@@ -1417,7 +1460,7 @@ document.getElementById("merge-learning-data-file").addEventListener("change", e
 document.getElementById("merge-confirm").addEventListener("click", confirmMerge);
 document.getElementById("merge-cancel").addEventListener("click", () => { state.pendingMerge = null; document.getElementById("merge-dialog").close(); });
 document.getElementById("merge-close").addEventListener("click", () => { state.pendingMerge = null; document.getElementById("merge-dialog").close(); });
-document.getElementById("reveal-button").addEventListener("click", reveal); document.getElementById("retry-load").addEventListener("click", loadData); document.getElementById("return-to-learning").addEventListener("click", returnToLearningQueue); document.querySelectorAll("[data-rating]").forEach(button => button.addEventListener("click", () => { markProgress(currentWord(), button.dataset.rating); next(); schedulePostRatingRefresh(); }));
+document.getElementById("reveal-button").addEventListener("click", reveal); document.getElementById("retry-load").addEventListener("click", retryFailedLibraries); document.getElementById("return-to-learning").addEventListener("click", returnToLearningQueue); document.querySelectorAll("[data-rating]").forEach(button => button.addEventListener("click", () => { markProgress(currentWord(), button.dataset.rating); next(); schedulePostRatingRefresh(); }));
 document.getElementById("continue-learning").addEventListener("click", continueLearning);
 document.getElementById("continue-spelling").addEventListener("click", () => { if (state.mode !== "spelling") return; refreshQueue(); centerStudyPanelAfterChange(); });
 document.getElementById("manage-private-library").addEventListener("click", openPrivateLibrary);
