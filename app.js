@@ -16,7 +16,13 @@ const PHONETIC_FILES = {
   cet6: "data/cet6-sentence.jsonl"
 };
 const INITIAL_LIBRARY = "cet6";
-const INITIAL_LIBRARY_FILE = "data/cet6-core.json";
+const CORE_LIBRARY_FILES = {
+  cet6: "data/cet6-core.json",
+  postgrad: "data/postgrad-core.json",
+  toefl: "data/toefl-core.json",
+  sat: "data/sat-core.json"
+};
+const INITIAL_LIBRARY_FILE = CORE_LIBRARY_FILES[INITIAL_LIBRARY];
 const FETCH_TIMEOUT_MS = 45000;
 const STORAGE_KEY = "elp-progress-v1";
 const EVENTS_KEY = "elp-events-v1";
@@ -761,7 +767,7 @@ function scheduleDeferred(task, delay = 1000) {
 }
 async function loadLibrary(id) {
   if (id === "private") { state.data.private = state.privateWords; updateLibraryCounts(); return true; }
-  const files = id === INITIAL_LIBRARY ? [INITIAL_LIBRARY_FILE, LIBRARIES[id]?.file] : [LIBRARIES[id]?.file];
+  const files = CORE_LIBRARY_FILES[id] ? [CORE_LIBRARY_FILES[id], LIBRARIES[id]?.file] : [LIBRARIES[id]?.file];
   for (const file of files) {
     if (!file) continue;
     try {
@@ -813,7 +819,7 @@ async function loadData() {
   const backgroundLibraries = primaryIds.filter(id => !state.data[id] && !attempted.has(id));
   if (backgroundLibraries.length) setStatus("基础词库后台加载中");
   else updateLibraryLoadStatus(false);
-  const primaryLoadPromise = scheduleDeferred(() => Promise.all(backgroundLibraries.map(loadLibrary)), 350).then(() => {
+  const primaryLoadPromise = scheduleDeferred(() => Promise.all(backgroundLibraries.map(loadLibrary)), 100).then(() => {
     state.failedLibraryIds = primaryIds.filter(id => !Array.isArray(state.data[id]));
     rebuildLoadedWordIndex();
     updateLibraryCounts();
@@ -821,7 +827,7 @@ async function loadData() {
     updateStats(); renderResults(); renderQuizMistakes(); renderExportPreview();
     updateLibraryLoadStatus(false);
   });
-  state.supplementLoadPromise = primaryLoadPromise.then(() => scheduleDeferred(loadSupplementData, 1200)).catch(error => {
+  state.supplementLoadPromise = primaryLoadPromise.then(() => scheduleDeferred(loadSupplementData, 300)).catch(error => {
     console.warn("Optional dictionary data unavailable", error);
     state.builtInSupplementIndexReady = true;
     rebuildLoadedWordIndex();
