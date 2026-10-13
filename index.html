@@ -215,22 +215,22 @@
           <div class="study-meta"><span id="queue-label">今日队列</span><span id="queue-count">0 / 0</span></div>
           <div id="spelling-controls" class="spelling-controls is-hidden">
             <div class="spelling-control-group">
-              <span>练习范围</span>
-              <div class="mode-switch spelling-options" role="group" aria-label="拼写练习范围">
+              <span>练习范围 <kbd class="key-hint">Shift+E</kbd></span>
+              <div class="mode-switch spelling-options" role="group" aria-label="拼写练习范围" aria-keyshortcuts="Shift+E">
                 <button class="mode-button active" type="button" data-spelling-scope="library" aria-pressed="true">未学词汇</button>
                 <button class="mode-button" type="button" data-spelling-scope="learned" aria-pressed="false">已学词汇</button>
               </div>
             </div>
             <div class="spelling-control-group">
-              <span>拼写方式</span>
-              <div class="mode-switch spelling-options" role="group" aria-label="拼写方式">
+              <span>拼写方式 <kbd class="key-hint">Shift+S</kbd></span>
+              <div class="mode-switch spelling-options" role="group" aria-label="拼写方式" aria-keyshortcuts="Shift+S">
                 <button class="mode-button active" type="button" data-spelling-kind="full" aria-pressed="true">全拼</button>
                 <button class="mode-button" type="button" data-spelling-kind="partial" aria-pressed="false">部分拼</button>
               </div>
             </div>
             <div id="spelling-learned-range" class="spelling-learned-range is-hidden">
-              <label class="spelling-date-field"><span>学习开始日期</span><input id="spelling-learned-start" type="date" aria-label="已学词汇开始日期"></label>
-              <label class="spelling-date-field"><span>学习结束日期</span><input id="spelling-learned-end" type="date" aria-label="已学词汇结束日期"></label>
+              <label class="spelling-date-field"><span>学习开始时间</span><button class="datetime-field" type="button" data-datetime-target="spelling-learned-start" aria-label="编辑已学词汇开始时间"><span data-datetime-display="spelling-learned-start">选择日期和时间</span><small>编辑</small></button><input id="spelling-learned-start" type="hidden"></label>
+              <label class="spelling-date-field"><span>学习结束时间</span><button class="datetime-field" type="button" data-datetime-target="spelling-learned-end" aria-label="编辑已学词汇结束时间"><span data-datetime-display="spelling-learned-end">选择日期和时间</span><small>编辑</small></button><input id="spelling-learned-end" type="hidden"></label>
             </div>
           </div>
           <div id="study-card" class="study-card">

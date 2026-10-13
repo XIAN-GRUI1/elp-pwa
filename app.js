@@ -50,6 +50,7 @@ const EXPORT_PAGE_SIZE = 10;
 const SEARCH_PAGE_SIZE = 10;
 const EXPORT_RATINGS = ["hard", "mid", "easy"];
 const state = { data: {}, phonetics: {}, selected: ["cet6", "postgrad", "toefl", "sat"], selectedWords: [], selectedWordByKey: new Map(), selectedWordByWord: new Map(), searchIndex: [], mode: "learn", direction: loadDirection(), theme: loadTheme(), weights: loadWeights(), customWeights: loadCustomWeights(), weightPreset: "custom", weightAnimation: null, queue: [], position: 0, lookupContext: null, loopReviewWords: [], loopReviewRangeTouched: false, activeDateTimeTarget: "", loopReviewQueue: [], loopReviewPosition: 0, loopReviewReviewedCount: 0, loopReviewActive: false, loopReviewRevealed: false, loopReviewQuizAnswered: false, loopReviewCurrentRated: false, revealed: false, quizAnswered: false, currentRated: false, quizAdvanceTimer: null, animateCard: false, search: "", searchExact: false, searchLogic: "all", searchPage: 1, exportQuery: "", exportRatings: [...EXPORT_RATINGS], exportPage: 1, exportEndAuto: true, deviceId: loadDeviceId(), parentBackupIds: loadParentBackupIds(), progress: loadProgress(), events: loadEvents(), quizMistakes: loadQuizMistakes(), dailyTarget: loadDailyTarget() };
+const librarySearchIndexCache = new Map();
 let postRatingRefreshFrame = null;
 let postRatingRefreshTimer = null;
 state.spellingScope = "library";
@@ -352,12 +353,22 @@ async function importLearningData(file) {
     rebuildSelectedWordIndex(); updateLibraryCounts(); renderPrivateWordList(); applyDailyTarget(state.dailyTarget); syncDirectionButtons(); syncTheme(); syncWeightControls(); setDefaultLoopReviewRange(); if (state.mode === LOOP_REVIEW_MODE) applyLoopReviewRange(); else refreshQueue(); updateStats(); renderResults(); renderQuizMistakes(); renderExportPreview(); setDataBackupStatus(`已导入 ${Object.keys(state.progress).length} 个词条、${state.events.length} 条记录和 ${state.privateWords.length} 个自建词`);
   } catch (error) { setDataBackupStatus(error.message || "导入失败，请选择 ELP 导出的 JSON 文件", false); }
 }
+function librarySearchIndexFor(id) {
+  const entries = state.data[id] || [];
+  const cached = librarySearchIndexCache.get(id);
+  if (cached?.entries === entries) return cached;
+  const words = entries.map(entry => ({ ...entry, source: id }));
+  const index = { entries, words, searchIndex: words.map(word => ({ word, fields: searchFields(word) })) };
+  librarySearchIndexCache.set(id, index);
+  return index;
+}
 function rebuildSelectedWordIndex() {
-  state.selectedWords = state.selected.flatMap(id => (state.data[id] || []).map(entry => ({ ...entry, source: id })));
+  const indexes = state.selected.map(librarySearchIndexFor);
+  state.selectedWords = indexes.flatMap(index => index.words);
   state.selectedWordByKey = new Map(state.selectedWords.map(word => [`${word.source}:${word.word}`, word]));
   state.selectedWordByWord = new Map();
   state.selectedWords.forEach(word => { if (!state.selectedWordByWord.has(word.word)) state.selectedWordByWord.set(word.word, word); });
-  state.searchIndex = state.selectedWords.map(word => ({ word, fields: searchFields(word) }));
+  state.searchIndex = indexes.flatMap(index => index.searchIndex);
 }
 function allSelectedWords() { return state.selectedWords; }
 function allVocabularyWords() { return Object.keys(LIBRARIES).flatMap(id => (state.data[id] || []).map(entry => ({ ...entry, source: id }))); }
@@ -411,7 +422,7 @@ function renderQuizMistakes() {
   }));
 }
 function syncDateTimeDisplays() {
-  ["loop-review-start", "loop-review-end", "export-start", "export-end"].forEach(id => {
+  ["loop-review-start", "loop-review-end", "export-start", "export-end", "spelling-learned-start", "spelling-learned-end"].forEach(id => {
     const value = document.getElementById(id)?.value;
     const display = document.querySelector(`[data-datetime-display="${id}"]`);
     if (display) display.textContent = value ? value.replace("T", " ") : "选择日期和时间";
@@ -447,7 +458,9 @@ function confirmDateTimeDialog() {
   target.value = localDateTimeValue(result);
   syncDateTimeDisplays();
   if (state.activeDateTimeTarget.startsWith("loop-review-")) markLoopReviewRangeTouched();
+  const refreshSpelling = state.activeDateTimeTarget.startsWith("spelling-learned-");
   closeDateTimeDialog();
+  if (refreshSpelling && state.mode === "spelling" && state.spellingScope === "learned") refreshQueue();
 }
 function setDefaultLoopReviewRange({ refreshEnd = false } = {}) {
   const startInput = document.getElementById("loop-review-start");
@@ -462,35 +475,29 @@ function setDefaultLoopReviewRange({ refreshEnd = false } = {}) {
   if (!endInput.value || (refreshEnd && !state.loopReviewRangeTouched)) endInput.value = localDateTimeValue(end);
   syncDateTimeDisplays();
 }
-function dateInputValue(date) {
-  const pad = value => String(value).padStart(2, "0");
-  return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate());
-}
 function setDefaultSpellingDateRange() {
   const startInput = document.getElementById("spelling-learned-start");
   const endInput = document.getElementById("spelling-learned-end");
   if (!startInput || !endInput) return;
-  const today = dateInputValue(new Date());
-  const recordedDates = state.events
+  const recordedTimestamps = state.events
     .map(event => Number(event.timestamp))
-    .filter(Number.isFinite)
-    .map(timestamp => dateInputValue(new Date(timestamp)));
+    .filter(Number.isFinite);
   Object.values(state.progress).forEach(progress => {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(progress.last || "")) recordedDates.push(progress.last);
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(progress.last || "");
+    if (match) recordedTimestamps.push(new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])).getTime());
   });
-  recordedDates.sort();
-  if (!startInput.value) startInput.value = recordedDates[0] || today;
-  if (!endInput.value) endInput.value = today;
+  recordedTimestamps.sort((a, b) => a - b);
+  if (!startInput.value) startInput.value = localDateTimeValue(new Date(recordedTimestamps[0] ?? Date.now()));
+  if (!endInput.value) endInput.value = localDateTimeValue(new Date());
+  syncDateTimeDisplays();
 }
 function spellingDateRange() {
   const startValue = document.getElementById("spelling-learned-start")?.value || "";
   const endValue = document.getElementById("spelling-learned-end")?.value || "";
-  if (!startValue || !endValue || startValue > endValue) return null;
-  const start = new Date(startValue + "T00:00:00");
-  const end = new Date(endValue + "T00:00:00");
-  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime())) return null;
-  end.setDate(end.getDate() + 1);
-  return { start: start.getTime(), end: end.getTime(), startDate: startValue, endDate: endValue };
+  const start = new Date(startValue).getTime();
+  const end = new Date(endValue).getTime();
+  if (!startValue || !endValue || !Number.isFinite(start) || !Number.isFinite(end) || start > end) return null;
+  return { start, end, startDate: startValue.slice(0, 10), endDate: endValue.slice(0, 10) };
 }
 function syncLoopReviewControls() { show("loop-review-controls", state.mode === LOOP_REVIEW_MODE); }
 function syncSpellingControls() {
@@ -949,7 +956,7 @@ function spellingCandidates() {
   state.events.forEach(event => {
     const key = event.source + ":" + event.word;
     hasEventHistory.add(key);
-    if (event.timestamp >= range.start && event.timestamp < range.end) learnedInRange.add(key);
+    if (event.timestamp >= range.start && event.timestamp <= range.end) learnedInRange.add(key);
   });
   return allVocabularyWords().filter(word => {
     const key = word.source + ":" + word.word;
@@ -1507,7 +1514,12 @@ document.getElementById("direction-ratio").addEventListener("input", event => {
   setText("direction-en-ratio", `${100 - ratio}%`);
 });
 document.getElementById("direction-ratio").addEventListener("change", event => updateDirectionRatio(event.target.value));
-document.querySelectorAll("[data-spelling-scope]").forEach(button => button.addEventListener("click", () => { state.spellingScope = button.dataset.spellingScope === "learned" ? "learned" : "library"; syncSpellingControls(); refreshQueue(); }));
+function toggleSpellingScope() {
+  state.spellingScope = state.spellingScope === "learned" ? "library" : "learned";
+  syncSpellingControls();
+  refreshQueue();
+}
+document.querySelectorAll("[data-spelling-scope]").forEach(button => button.addEventListener("click", toggleSpellingScope));
 function changeSpellingKind(kind) {
   const nextKind = kind === "partial" ? "partial" : "full";
   if (nextKind === state.spellingKind) return;
@@ -1524,8 +1536,6 @@ function changeSpellingKind(kind) {
   if (word) document.getElementById(attempt?.locked ? "spelling-next" : "spelling-input").focus();
 }
 document.querySelectorAll("[data-spelling-kind]").forEach(button => button.addEventListener("click", () => changeSpellingKind(button.dataset.spellingKind)));
-document.getElementById("spelling-learned-start").addEventListener("change", () => { if (state.mode === "spelling" && state.spellingScope === "learned") refreshQueue(); });
-document.getElementById("spelling-learned-end").addEventListener("change", () => { if (state.mode === "spelling" && state.spellingScope === "learned") refreshQueue(); });
 document.getElementById("spelling-card-content").addEventListener("submit", checkSpelling);
 document.getElementById("spelling-reveal").addEventListener("click", revealSpellingAnswer);
 document.getElementById("spelling-next").addEventListener("click", next);
@@ -1599,9 +1609,17 @@ document.addEventListener("keydown", event => {
       const word = currentWord();
       const attempt = word ? spellingAttemptFor(word) : null;
       if (attempt && !attempt.locked) {
-        attempt.fuzzy = true;
-        document.getElementById("spelling-fuzzy").checked = true;
+        attempt.fuzzy = !attempt.fuzzy;
+        document.getElementById("spelling-fuzzy").checked = attempt.fuzzy;
       }
+      return;
+    }
+    const shortcutKey = event.key.toLowerCase();
+    if (event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && (shortcutKey === "s" || shortcutKey === "e")) {
+      event.preventDefault();
+      if (event.repeat) return;
+      if (shortcutKey === "s") changeSpellingKind(state.spellingKind === "full" ? "partial" : "full");
+      else toggleSpellingScope();
       return;
     }
     if (event.key === "Enter" && !event.repeat && !event.isComposing && (spellingInputFocused || spellingActionFocused || studyCardFocused || bodyFocused)) {
