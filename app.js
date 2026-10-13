@@ -55,6 +55,7 @@ let postRatingRefreshTimer = null;
 state.spellingScope = "library";
 state.spellingKind = "full";
 state.spellingAvailableCount = 0;
+state.spellingRangeValid = true;
 state.spellingAttempt = null;
 state.privateWords = loadPrivateWords();
 state.data.private = state.privateWords;
@@ -461,9 +462,40 @@ function setDefaultLoopReviewRange({ refreshEnd = false } = {}) {
   if (!endInput.value || (refreshEnd && !state.loopReviewRangeTouched)) endInput.value = localDateTimeValue(end);
   syncDateTimeDisplays();
 }
+function dateInputValue(date) {
+  const pad = value => String(value).padStart(2, "0");
+  return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate());
+}
+function setDefaultSpellingDateRange() {
+  const startInput = document.getElementById("spelling-learned-start");
+  const endInput = document.getElementById("spelling-learned-end");
+  if (!startInput || !endInput) return;
+  const today = dateInputValue(new Date());
+  const recordedDates = state.events
+    .map(event => Number(event.timestamp))
+    .filter(Number.isFinite)
+    .map(timestamp => dateInputValue(new Date(timestamp)));
+  Object.values(state.progress).forEach(progress => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(progress.last || "")) recordedDates.push(progress.last);
+  });
+  recordedDates.sort();
+  if (!startInput.value) startInput.value = recordedDates[0] || today;
+  if (!endInput.value) endInput.value = today;
+}
+function spellingDateRange() {
+  const startValue = document.getElementById("spelling-learned-start")?.value || "";
+  const endValue = document.getElementById("spelling-learned-end")?.value || "";
+  if (!startValue || !endValue || startValue > endValue) return null;
+  const start = new Date(startValue + "T00:00:00");
+  const end = new Date(endValue + "T00:00:00");
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime())) return null;
+  end.setDate(end.getDate() + 1);
+  return { start: start.getTime(), end: end.getTime(), startDate: startValue, endDate: endValue };
+}
 function syncLoopReviewControls() { show("loop-review-controls", state.mode === LOOP_REVIEW_MODE); }
 function syncSpellingControls() {
   show("spelling-controls", state.mode === "spelling");
+  show("spelling-learned-range", state.mode === "spelling" && state.spellingScope === "learned");
   document.querySelectorAll("[data-spelling-scope]").forEach(button => {
     const active = button.dataset.spellingScope === state.spellingScope;
     button.classList.toggle("active", active);
@@ -705,7 +737,7 @@ function initialiseLoadedData() {
   rebuildSelectedWordIndex();
   refreshBuiltInWordIndex();
   state.weightPreset = state.customWeights && Object.keys(LIBRARIES).every(id => state.weights[id] === state.customWeights[id]) ? "custom" : (matchingWeightPreset(state.weights) || "custom");
-  updateLibraryCounts(); applyDailyTarget(state.dailyTarget); syncDirectionButtons(); syncTheme(); syncWeightControls(); setDefaultLoopReviewRange(); syncLoopReviewControls();
+  updateLibraryCounts(); applyDailyTarget(state.dailyTarget); syncDirectionButtons(); syncTheme(); syncWeightControls(); setDefaultLoopReviewRange(); setDefaultSpellingDateRange(); syncLoopReviewControls();
   if (!document.getElementById("export-start").value) setDefaultExportRange();
   refreshQueue(); updateStats(); renderResults(); renderQuizMistakes(); renderExportPreview();
 }
@@ -901,10 +933,30 @@ function weightedSample(items, count) {
   return result;
 }
 function spellingCandidates() {
-  if (state.spellingScope !== "learned") return allSelectedWords();
+  if (state.spellingScope !== "learned") {
+    state.spellingRangeValid = true;
+    const learnedKeys = new Set(state.events.map(event => event.source + ":" + event.word));
+    return allSelectedWords().filter(word => {
+      const progress = progressFor(word);
+      return !(progress.seen > 0 || Boolean(progress.last) || learnedKeys.has(word.source + ":" + word.word));
+    });
+  }
+  const range = spellingDateRange();
+  state.spellingRangeValid = Boolean(range);
+  if (!range) return [];
+  const learnedInRange = new Set();
+  const hasEventHistory = new Set();
+  state.events.forEach(event => {
+    const key = event.source + ":" + event.word;
+    hasEventHistory.add(key);
+    if (event.timestamp >= range.start && event.timestamp < range.end) learnedInRange.add(key);
+  });
   return allVocabularyWords().filter(word => {
-    const progress = progressFor(word);
-    return progress.seen > 0 || Boolean(progress.last);
+    const key = word.source + ":" + word.word;
+    if (learnedInRange.has(key)) return true;
+    if (hasEventHistory.has(key)) return false;
+    const last = progressFor(word).last;
+    return Boolean(last && last >= range.startDate && last <= range.endDate);
   });
 }
 function refreshSpellingQueue() {
@@ -962,14 +1014,21 @@ function renderCardSection(id, label, content) {
   section.innerHTML = content ? `<summary>${label}</summary>${content}` : "";
   section.open = false;
 }
-function spellingAttemptFor(word) {
-  const key = `${word.source}:${word.word}`;
-  if (state.spellingAttempt?.key === key) return state.spellingAttempt;
+function missingSpellingPositions(word) {
   const characters = [...word.word];
   const letterPositions = characters.flatMap((character, index) => /[a-z]/i.test(character) ? [index] : []);
   const maximumMissing = Math.max(1, Math.ceil(letterPositions.length * 0.4));
-  const missingCount = state.spellingKind === "partial" && letterPositions.length ? Math.min(letterPositions.length, Math.floor(Math.random() * maximumMissing) + 1) : 0;
-  const missing = state.spellingKind === "partial" ? shuffle(letterPositions).slice(0, missingCount).sort((a, b) => a - b) : [];
+  const missingCount = letterPositions.length ? Math.min(letterPositions.length, Math.floor(Math.random() * maximumMissing) + 1) : 0;
+  return shuffle(letterPositions).slice(0, missingCount).sort((a, b) => a - b);
+}
+function spellingAttemptFor(word) {
+  if (!word) return null;
+  const key = `${word.source}:${word.word}`;
+  if (state.spellingAttempt?.key === key) {
+    if (state.spellingKind === "partial" && !state.spellingAttempt.missing.length) state.spellingAttempt.missing = missingSpellingPositions(word);
+    return state.spellingAttempt;
+  }
+  const missing = state.spellingKind === "partial" ? missingSpellingPositions(word) : [];
   state.spellingAttempt = { key, missing, input: "", fuzzy: false, locked: false, result: "" };
   return state.spellingAttempt;
 }
@@ -986,8 +1045,8 @@ function renderSpellingCard() {
     show("empty-state");
     const noCandidates = state.spellingAvailableCount === 0;
     const noLearnedWords = noCandidates && state.spellingScope === "learned";
-    setText("empty-title", noLearnedWords ? "还没有已学词汇" : noCandidates ? "当前词库没有可练习的词" : "本轮拼写完成");
-    setText("empty-description", noLearnedWords ? "先学习或复习一些词汇，再来练习拼写。" : noCandidates ? "勾选一个可用词库后即可开始。" : "可以重新抽取一组词继续练习。");
+    setText("empty-title", !state.spellingRangeValid ? "时间范围无效" : noLearnedWords ? "没有符合时间范围的已学词汇" : noCandidates ? "没有可练习的未学词汇" : "本轮拼写完成");
+    setText("empty-description", !state.spellingRangeValid ? "请检查已学词汇的开始日期和结束日期。" : noLearnedWords ? "调整学习时间范围，或先学习一些词汇。" : noCandidates ? "勾选还有未学词汇的词库后即可继续。" : "可以重新抽取一组词继续练习。");
     show("continue-learning", false);
     show("continue-spelling", !noCandidates);
     return;
@@ -1134,7 +1193,9 @@ function next() {
     state.position += 1;
     state.revealed = false; state.quizAnswered = false; state.currentRated = false;
     state.animateCard = true;
-    renderCard(); centerStudyPanelAfterChange();
+    renderCard();
+    if (state.mode === "spelling") document.getElementById("spelling-input").focus();
+    centerStudyPanelAfterChange();
   } else {
     state.queue = []; state.queueDirections = []; renderCard();
   }
@@ -1447,7 +1508,24 @@ document.getElementById("direction-ratio").addEventListener("input", event => {
 });
 document.getElementById("direction-ratio").addEventListener("change", event => updateDirectionRatio(event.target.value));
 document.querySelectorAll("[data-spelling-scope]").forEach(button => button.addEventListener("click", () => { state.spellingScope = button.dataset.spellingScope === "learned" ? "learned" : "library"; syncSpellingControls(); refreshQueue(); }));
-document.querySelectorAll("[data-spelling-kind]").forEach(button => button.addEventListener("click", () => { state.spellingKind = button.dataset.spellingKind === "partial" ? "partial" : "full"; syncSpellingControls(); refreshQueue(); }));
+function changeSpellingKind(kind) {
+  const nextKind = kind === "partial" ? "partial" : "full";
+  if (nextKind === state.spellingKind) return;
+  const word = currentWord();
+  const attempt = word ? spellingAttemptFor(word) : null;
+  state.spellingKind = nextKind;
+  if (attempt && !attempt.locked) {
+    attempt.input = "";
+    attempt.result = "";
+    attempt.missing = nextKind === "partial" ? missingSpellingPositions(word) : [];
+  }
+  syncSpellingControls();
+  renderCard();
+  if (word) document.getElementById(attempt?.locked ? "spelling-next" : "spelling-input").focus();
+}
+document.querySelectorAll("[data-spelling-kind]").forEach(button => button.addEventListener("click", () => changeSpellingKind(button.dataset.spellingKind)));
+document.getElementById("spelling-learned-start").addEventListener("change", () => { if (state.mode === "spelling" && state.spellingScope === "learned") refreshQueue(); });
+document.getElementById("spelling-learned-end").addEventListener("change", () => { if (state.mode === "spelling" && state.spellingScope === "learned") refreshQueue(); });
 document.getElementById("spelling-card-content").addEventListener("submit", checkSpelling);
 document.getElementById("spelling-reveal").addEventListener("click", revealSpellingAnswer);
 document.getElementById("spelling-next").addEventListener("click", next);
@@ -1502,7 +1580,44 @@ document.getElementById("word-search-form").addEventListener("submit", event => 
 document.getElementById("export-refresh").addEventListener("click", () => { syncExportEndToNow(); state.exportPage = 1; renderExportPreview(); }); document.getElementById("export-csv").addEventListener("click", exportCsv); document.getElementById("export-start").addEventListener("change", () => { state.exportPage = 1; renderExportPreview(); }); document.getElementById("export-end").addEventListener("change", () => { state.exportPage = 1; renderExportPreview(); }); document.getElementById("export-search").addEventListener("input", event => { state.exportQuery = event.target.value; state.exportPage = 1; renderExportPreview(); }); document.querySelectorAll("[data-export-rating]").forEach(input => input.addEventListener("change", () => { state.exportRatings = [...document.querySelectorAll("[data-export-rating]:checked")].map(item => item.value); state.exportPage = 1; renderExportPreview(); })); document.getElementById("export-prev").addEventListener("click", () => setExportPage(state.exportPage - 1)); document.getElementById("export-next").addEventListener("click", () => setExportPage(state.exportPage + 1)); document.getElementById("export-page-go").addEventListener("click", () => setExportPage(document.getElementById("export-page-input").value)); document.getElementById("export-page-input").addEventListener("keydown", event => { if (event.key === "Enter") setExportPage(event.target.value); });
 function clearLearningData() { if (!confirm("确定清空本机学习记录吗？此操作不可撤销，建议先导出学习数据。")) return; clearLookupContext(); state.progress = {}; state.events = []; state.quizMistakes = {}; state.parentBackupIds = []; saveProgress(); saveEvents(); saveQuizMistakes(); saveParentBackupIds(); refreshQueue(); updateStats(); renderQuizMistakes(); renderExportPreview(); setDataBackupStatus("学习记录已清空"); }
 document.getElementById("clear-learning-data").addEventListener("click", clearLearningData);
-document.addEventListener("keydown", event => { if (event.target.matches("input")) return; if (state.mode === "spelling") { if (event.code === "Space") { event.preventDefault(); revealSpellingAnswer(); } return; } if (event.code === "Space") { event.preventDefault(); if (!state.revealed) reveal(); } if (event.key === "Enter" && state.revealed) next(); if (state.revealed && state.mode !== "quiz" && ["1", "2", "3"].includes(event.key)) { markProgress(currentWord(), ({ "1": "hard", "2": "mid", "3": "easy" })[event.key]); next(); schedulePostRatingRefresh(); } });
+document.addEventListener("keydown", event => {
+  if (state.mode === "spelling") {
+    const target = event.target;
+    const inSpellingCard = target instanceof Element && target.closest("#spelling-card-content");
+    const bodyFocused = target === document.body || target === document.documentElement;
+    const studyCardFocused = target instanceof Element && target.closest("#study-card");
+    const spellingInputFocused = target instanceof Element && target.id === "spelling-input";
+    const spellingActionFocused = target instanceof Element && target.closest(".spelling-actions");
+    if (event.key === "Alt" && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      event.preventDefault();
+      revealSpellingAnswer();
+      return;
+    }
+    const isOne = event.key === "1" || event.code === "Digit1" || event.code === "Numpad1";
+    if (isOne && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (inSpellingCard || bodyFocused)) {
+      event.preventDefault();
+      const word = currentWord();
+      const attempt = word ? spellingAttemptFor(word) : null;
+      if (attempt && !attempt.locked) {
+        attempt.fuzzy = true;
+        document.getElementById("spelling-fuzzy").checked = true;
+      }
+      return;
+    }
+    if (event.key === "Enter" && !event.repeat && !event.isComposing && (spellingInputFocused || spellingActionFocused || studyCardFocused || bodyFocused)) {
+      event.preventDefault();
+      const word = currentWord();
+      const attempt = word ? spellingAttemptFor(word) : null;
+      if (attempt?.locked) next();
+      else checkSpelling(event);
+    }
+    return;
+  }
+  if (event.target.matches("input")) return;
+  if (event.code === "Space") { event.preventDefault(); if (!state.revealed) reveal(); }
+  if (event.key === "Enter" && state.revealed) next();
+  if (state.revealed && state.mode !== "quiz" && ["1", "2", "3"].includes(event.key)) { markProgress(currentWord(), ({ "1": "hard", "2": "mid", "3": "easy" })[event.key]); next(); schedulePostRatingRefresh(); }
+});
 window.addEventListener("resize", scheduleCardFit);
 function matchedSearchEntries(query) { return state.searchIndex.map((entry, index) => ({ ...entry, index, score: searchScore(entry.fields, query, state.searchExact, state.searchLogic), sources: matchingSearchSources(entry.fields, query, state.searchExact) })).filter(entry => entry.score > 0).sort((a, b) => b.score - a.score || a.index - b.index); }
 function syncSearchPagination(totalPages) { const visible = totalPages > 1; show("search-pagination", visible); setText("search-page-info", totalPages ? `第 ${state.searchPage} / ${totalPages} 页` : ""); const previous = document.getElementById("search-prev"); const nextButton = document.getElementById("search-next"); if (previous) previous.disabled = !visible || state.searchPage <= 1; if (nextButton) nextButton.disabled = !visible || state.searchPage >= totalPages; }

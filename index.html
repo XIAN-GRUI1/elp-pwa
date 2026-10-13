@@ -217,7 +217,7 @@
             <div class="spelling-control-group">
               <span>练习范围</span>
               <div class="mode-switch spelling-options" role="group" aria-label="拼写练习范围">
-                <button class="mode-button active" type="button" data-spelling-scope="library" aria-pressed="true">所选词库</button>
+                <button class="mode-button active" type="button" data-spelling-scope="library" aria-pressed="true">未学词汇</button>
                 <button class="mode-button" type="button" data-spelling-scope="learned" aria-pressed="false">已学词汇</button>
               </div>
             </div>
@@ -227,6 +227,10 @@
                 <button class="mode-button active" type="button" data-spelling-kind="full" aria-pressed="true">全拼</button>
                 <button class="mode-button" type="button" data-spelling-kind="partial" aria-pressed="false">部分拼</button>
               </div>
+            </div>
+            <div id="spelling-learned-range" class="spelling-learned-range is-hidden">
+              <label class="spelling-date-field"><span>学习开始日期</span><input id="spelling-learned-start" type="date" aria-label="已学词汇开始日期"></label>
+              <label class="spelling-date-field"><span>学习结束日期</span><input id="spelling-learned-end" type="date" aria-label="已学词汇结束日期"></label>
             </div>
           </div>
           <div id="study-card" class="study-card">
@@ -254,13 +258,13 @@
               <div id="spelling-meaning" class="spelling-meaning"></div>
               <div id="spelling-pattern" class="spelling-pattern is-hidden" aria-label="单词缺字提示"></div>
               <label class="spelling-entry"><span id="spelling-entry-label">英文拼写</span><input id="spelling-input" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="done"></label>
-              <label class="spelling-fuzzy"><input id="spelling-fuzzy" type="checkbox"><span>拼写模糊</span></label>
+              <label class="spelling-fuzzy"><input id="spelling-fuzzy" type="checkbox"><span>拼写模糊 <kbd class="key-hint">1</kbd></span></label>
               <div id="spelling-answer" class="spelling-answer is-hidden"></div>
               <div id="spelling-feedback" class="spelling-feedback" role="status" aria-live="polite"></div>
               <div class="spelling-actions">
-                <button id="spelling-check" class="button button-primary" type="submit">校正拼写</button>
-                <button id="spelling-reveal" class="button button-outline" type="button">揭示答案</button>
-                <button id="spelling-next" class="button button-primary is-hidden" type="button">下一个</button>
+                <button id="spelling-check" class="button button-primary" type="submit">校正拼写 <kbd class="key-hint">Enter</kbd></button>
+                <button id="spelling-reveal" class="button button-outline" type="button">揭示答案 <kbd class="key-hint">Alt</kbd></button>
+                <button id="spelling-next" class="button button-primary is-hidden" type="button">下一个 <kbd class="key-hint">Enter</kbd></button>
               </div>
             </form>
           </div>

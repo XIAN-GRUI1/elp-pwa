@@ -168,6 +168,10 @@ h2 { font-size: 28px; letter-spacing: -.03em; }
 .spelling-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 10px 0 14px; }
 .spelling-control-group { display: grid; gap: 6px; color: var(--muted); font-size: 11px; }
 .spelling-options { grid-template-columns: repeat(2, 1fr); }
+.spelling-learned-range { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.spelling-date-field { display: grid; min-width: 0; gap: 5px; color: var(--muted); font-size: 11px; }
+.spelling-date-field input { width: 100%; min-height: 36px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; color: var(--ink); background: var(--panel); font: inherit; }
+.spelling-date-field input:focus { outline: 0; border-color: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 15%, transparent); }
 .standard-card-content, .spelling-card-content { width: 100%; flex: 1; }
 .standard-card-content { display: flex; flex-direction: column; align-items: center; }
 .spelling-card-content { display: flex; flex-direction: column; align-items: center; }
@@ -181,11 +185,13 @@ h2 { font-size: 28px; letter-spacing: -.03em; }
 .spelling-entry input:disabled { opacity: .7; }
 .spelling-fuzzy { display: inline-flex; align-items: center; gap: 7px; margin-top: 12px; color: var(--muted); font-size: 12px; cursor: pointer; }
 .spelling-fuzzy input { width: 15px; height: 15px; margin: 0; accent-color: var(--gold); }
+.spelling-fuzzy kbd, .spelling-actions kbd { margin-left: 4px; border: 1px solid var(--line); border-radius: 3px; padding: 1px 4px; color: var(--muted); font: inherit; line-height: 1.35; white-space: nowrap; }
 .spelling-answer { margin-top: 12px; color: var(--ink); font-family: Georgia, serif; font-size: 23px; overflow-wrap: anywhere; }
 .spelling-feedback { min-height: 20px; margin-top: 10px; color: var(--muted); font-size: 13px; }
 .spelling-feedback.is-correct { color: var(--green); }
 .spelling-feedback.is-wrong { color: var(--red); }
 .spelling-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: auto; padding-top: 20px; }
+.spelling-actions .button { display: inline-flex; align-items: center; gap: 4px; }
 .study-card { --word-font-size: clamp(38px, 6vw, 62px); --prompt-font-size: 26px; --definition-font-size: 22px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; min-height: 375px; padding: 28px 34px 24px; box-shadow: var(--shadow); display: flex; flex-direction: column; align-items: center; text-align: center; }
 .study-card.word-transition { animation: wordTransition .38s ease both; }
 @keyframes wordTransition { from { opacity: .2; transform: translateX(16px); } 65% { opacity: 1; transform: translateX(-2px); } to { opacity: 1; transform: translateX(0); } }
@@ -284,7 +290,7 @@ body[data-theme="night"] .search-box { background: #1b2924; }
 body[data-theme="night"] .datetime-field, body[data-theme="night"] .datetime-dialog-fields input { background: var(--panel); color: var(--ink); }
 body[data-theme="night"] .private-word-form input, body[data-theme="night"] .private-word-form textarea, body[data-theme="night"] .private-word-list-section > input, body[data-theme="night"] .private-import-file input { background: #18221e; color: var(--ink); }
 body[data-theme="night"] .private-library-tabs { background: #18221e; }
-body[data-theme="night"] .spelling-entry input { background: #18221e; color: var(--ink); }
+body[data-theme="night"] .spelling-entry input, body[data-theme="night"] .spelling-date-field input { background: #18221e; color: var(--ink); }
 body[data-theme="night"] .progress-track { background: #30403a; }
 body[data-theme="night"] .export-table th { background: #293832; }
 body[data-theme="night"] .mistake-row:hover { background: var(--green-pale); }
