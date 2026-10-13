@@ -184,6 +184,7 @@ h2 { font-size: 28px; letter-spacing: -.03em; }
 .spelling-fuzzy { display: inline-flex; align-items: center; gap: 7px; margin-top: 12px; color: var(--muted); font-size: 12px; cursor: pointer; }
 .spelling-fuzzy input { width: 15px; height: 15px; margin: 0; accent-color: var(--gold); }
 .spelling-fuzzy kbd, .spelling-actions kbd, .spelling-control-group kbd { margin-left: 4px; border: 1px solid color-mix(in srgb, var(--ink) 38%, var(--panel)); border-radius: 3px; padding: 1px 4px; color: var(--ink); background: var(--panel); font: inherit; font-weight: 700; line-height: 1.35; white-space: nowrap; }
+.spelling-actions kbd { margin-left: 6px; border: 0; padding: 0; color: inherit; background: transparent; font-weight: 500; opacity: .78; }
 .spelling-answer { margin-top: 12px; color: var(--ink); font-family: Georgia, serif; font-size: 23px; overflow-wrap: anywhere; }
 .spelling-feedback { min-height: 20px; margin-top: 10px; color: var(--muted); font-size: 13px; }
 .spelling-feedback.is-correct { color: var(--green); }
