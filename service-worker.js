@@ -1,5 +1,5 @@
-const SHELL_CACHE_NAME = "elp-pwa-shell-v26";
-// Bump this only when the dictionary assets themselves change.
+const SHELL_CACHE_NAME = "elp-pwa-shell-v28";
+// Bump when the application shell or worker behavior changes.
 const DATA_CACHE_NAME = "elp-pwa-data-v1";
 const LEGACY_CACHE_PREFIX = "elp-pwa-v";
 const APP_SHELL = [
@@ -17,6 +17,13 @@ const APP_SHELL = [
 function isDataRequest(request) {
   const url = new URL(request.url);
   return url.origin === self.location.origin && url.pathname.includes("/data/");
+}
+
+function isShellRequest(request) {
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return false;
+  if (request.mode === "navigate") return true;
+  return APP_SHELL.some(file => new URL(file, self.location.href).pathname === url.pathname);
 }
 
 async function migrateLegacyDataCache(cacheName, dataCache) {
@@ -46,6 +53,9 @@ self.addEventListener("install", event => {
 
 self.addEventListener("activate", event => {
   event.waitUntil((async () => {
+    // Claim clients before moving old data caches so a cache migration cannot
+    // hold the first page on the previous worker.
+    await self.clients.claim();
     const initialKeys = await caches.keys();
     const legacyKeys = initialKeys.filter(key => key.startsWith(LEGACY_CACHE_PREFIX));
     const dataCache = await caches.open(DATA_CACHE_NAME);
@@ -62,7 +72,6 @@ self.addEventListener("activate", event => {
       return isAppCache && key !== SHELL_CACHE_NAME && key !== DATA_CACHE_NAME && !legacyKeysToKeep.has(key);
     });
     await Promise.all(obsoleteKeys.map(key => caches.delete(key)));
-    await self.clients.claim();
   })());
 });
 
@@ -85,6 +94,21 @@ self.addEventListener("fetch", event => {
       } catch {
         return new Response("Offline", { status: 503, statusText: "Offline" });
       }
+    })());
+    return;
+  }
+
+  if (isShellRequest(event.request)) {
+    const shellCachePromise = caches.open(SHELL_CACHE_NAME);
+    const refreshPromise = fetch(event.request).then(async response => {
+      if (response.ok) await (await shellCachePromise).put(event.request, response.clone());
+      return response;
+    });
+    event.waitUntil(refreshPromise.catch(() => {}));
+    event.respondWith((async () => {
+      const cached = await (await shellCachePromise).match(event.request);
+      if (cached) return cached;
+      try { return await refreshPromise; } catch { return caches.match("./index.html"); }
     })());
     return;
   }

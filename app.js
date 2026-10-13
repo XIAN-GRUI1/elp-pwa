@@ -16,6 +16,7 @@ const PHONETIC_FILES = {
   cet6: "data/cet6-sentence.jsonl"
 };
 const INITIAL_LIBRARY = "cet6";
+const INITIAL_LIBRARY_FILE = "data/cet6-core.json";
 const FETCH_TIMEOUT_MS = 45000;
 const STORAGE_KEY = "elp-progress-v1";
 const EVENTS_KEY = "elp-events-v1";
@@ -703,18 +704,25 @@ function initialiseLoadedData() {
   refreshQueue(); updateStats(); renderResults(); renderQuizMistakes(); renderExportPreview();
 }
 async function loadSupplementData() {
-  for (const [id, file] of Object.entries(DICT_FILES)) {
-    if (!state.data[id]) continue;
+  const dictionaryResults = await Promise.all(Object.entries(DICT_FILES).filter(([id]) => state.data[id]).map(async ([id, file]) => {
     try {
       const response = await fetchWithTimeout(file);
-      if (!response.ok) continue;
-      const dictEntries = await response.json();
-      state.data[id] = mergeLibraryEntries([...(state.data[id] || []), ...dictEntries]);
-      updateLibraryCounts();
-    } catch (error) { console.warn(`Optional dictionary supplement unavailable: ${file}`, error); }
-    rebuildLoadedWordIndex();
-  }
+      if (!response.ok) return null;
+      return { id, entries: await response.json() };
+    } catch (error) {
+      console.warn(`Optional dictionary supplement unavailable: ${file}`, error);
+      return null;
+    }
+  }));
+  dictionaryResults.filter(Boolean).forEach(({ id, entries }) => {
+    state.data[id] = mergeLibraryEntries([...(state.data[id] || []), ...entries]);
+  });
   state.builtInSupplementIndexReady = true;
+  rebuildLoadedWordIndex();
+  updateLibraryCounts();
+  updateLibraryLoadStatus(true);
+  updateStats(); renderResults(); renderQuizMistakes(); renderExportPreview(); renderCard();
+
   try {
     const response = await fetchWithTimeout(ETYMOLOGY_FILES.cet6);
     if (response.ok) applyEtymologyEntries(await response.json());
@@ -742,21 +750,31 @@ async function fetchWithTimeout(file) {
   const timer = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try { return await fetch(file, { signal: controller.signal }); } finally { window.clearTimeout(timer); }
 }
+function scheduleDeferred(task, delay = 1000) {
+  return new Promise((resolve, reject) => {
+    window.setTimeout(() => {
+      const run = () => Promise.resolve().then(task).then(resolve, reject);
+      if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(run, { timeout: delay });
+      else run();
+    }, delay);
+  });
+}
 async function loadLibrary(id) {
   if (id === "private") { state.data.private = state.privateWords; updateLibraryCounts(); return true; }
-  const file = LIBRARIES[id]?.file;
-  if (!file) return false;
-  try {
-    const response = await fetchWithTimeout(file);
-    if (!response.ok) throw new Error(`${file}: ${response.status}`);
-    state.data[id] = mergeLibraryEntries(await response.json());
-    updateLibraryCounts();
-    refreshBuiltInWordIndex();
-    return true;
-  } catch (error) {
-    console.warn(`Library unavailable: ${file}`, error);
-    return false;
+  const files = id === INITIAL_LIBRARY ? [INITIAL_LIBRARY_FILE, LIBRARIES[id]?.file] : [LIBRARIES[id]?.file];
+  for (const file of files) {
+    if (!file) continue;
+    try {
+      const response = await fetchWithTimeout(file);
+      if (!response.ok) throw new Error(`${file}: ${response.status}`);
+      state.data[id] = mergeLibraryEntries(await response.json());
+      updateLibraryCounts();
+      return true;
+    } catch (error) {
+      console.warn(`Library unavailable: ${file}`, error);
+    }
   }
+  return false;
 }
 function updateLibraryLoadStatus(supplementsLoaded = false) {
   const failed = state.failedLibraryIds;
@@ -795,7 +813,7 @@ async function loadData() {
   const backgroundLibraries = primaryIds.filter(id => !state.data[id] && !attempted.has(id));
   if (backgroundLibraries.length) setStatus("基础词库后台加载中");
   else updateLibraryLoadStatus(false);
-  const primaryLoadPromise = Promise.all(backgroundLibraries.map(loadLibrary)).then(() => {
+  const primaryLoadPromise = scheduleDeferred(() => Promise.all(backgroundLibraries.map(loadLibrary)), 350).then(() => {
     state.failedLibraryIds = primaryIds.filter(id => !Array.isArray(state.data[id]));
     rebuildLoadedWordIndex();
     updateLibraryCounts();
@@ -803,7 +821,7 @@ async function loadData() {
     updateStats(); renderResults(); renderQuizMistakes(); renderExportPreview();
     updateLibraryLoadStatus(false);
   });
-  state.supplementLoadPromise = primaryLoadPromise.then(() => loadSupplementData()).catch(error => {
+  state.supplementLoadPromise = primaryLoadPromise.then(() => scheduleDeferred(loadSupplementData, 1200)).catch(error => {
     console.warn("Optional dictionary data unavailable", error);
     state.builtInSupplementIndexReady = true;
     rebuildLoadedWordIndex();
