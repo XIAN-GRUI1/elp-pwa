@@ -604,8 +604,8 @@ function searchFields(word) {
   return uniqueBy(fields.flatMap(({ type, value }) => {
     const display = normalizeMeaning(value);
     const normalized = normalizeSearchText(display);
-    return normalized ? [...new Set([normalized, ...normalized.split(/[,，;；、|/]+/).map(item => item.trim()).filter(Boolean)])
-      .map(text => ({ type, text, display }))] : [];
+    return normalized ? [...new Set([normalized, ...normalized.split(/[,，;；、|/]+/).map(item => item.trim()).filter(Boolean)])]
+      .map(text => ({ type, text, display })) : [];
   }), field => `${field.type}\u001f${field.text}\u001f${field.display}`);
 }
 function searchScore(fields, query, exact = false, logic = "all") {
