@@ -1586,7 +1586,7 @@ document.getElementById("private-import-file").addEventListener("change", event 
 document.getElementById("private-import-commit").addEventListener("click", commitPrivateImport);
 document.getElementById("private-download-csv-template").addEventListener("click", () => privateTemplateDownload("csv"));
 document.getElementById("private-download-json-template").addEventListener("click", () => privateTemplateDownload("json"));
-document.getElementById("word-search-form").addEventListener("submit", event => { event.preventDefault(); centerSearchResults(); }); document.getElementById("search-input").addEventListener("input", event => { state.search = event.target.value; renderResults(); }); document.getElementById("search-exact").addEventListener("change", event => { state.searchExact = event.target.checked; renderResults(); }); document.querySelectorAll("[data-search-logic]").forEach(button => button.addEventListener("click", () => { state.searchLogic = button.dataset.searchLogic === "any" ? "any" : "all"; state.searchPage = 1; syncSearchLogicControls(); renderResults(); }));
+document.getElementById("word-search-form").addEventListener("submit", event => { event.preventDefault(); centerSearchResults(); }); document.getElementById("search-exact").addEventListener("change", event => { state.searchExact = event.target.checked; state.searchPage = 1; renderResults(); }); document.querySelectorAll("[data-search-logic]").forEach(button => button.addEventListener("click", () => { state.searchLogic = button.dataset.searchLogic === "any" ? "any" : "all"; state.searchPage = 1; syncSearchLogicControls(); renderResults(); }));
 document.getElementById("export-refresh").addEventListener("click", () => { syncExportEndToNow(); state.exportPage = 1; renderExportPreview(); }); document.getElementById("export-csv").addEventListener("click", exportCsv); document.getElementById("export-start").addEventListener("change", () => { state.exportPage = 1; renderExportPreview(); }); document.getElementById("export-end").addEventListener("change", () => { state.exportPage = 1; renderExportPreview(); }); document.getElementById("export-search").addEventListener("input", event => { state.exportQuery = event.target.value; state.exportPage = 1; renderExportPreview(); }); document.querySelectorAll("[data-export-rating]").forEach(input => input.addEventListener("change", () => { state.exportRatings = [...document.querySelectorAll("[data-export-rating]:checked")].map(item => item.value); state.exportPage = 1; renderExportPreview(); })); document.getElementById("export-prev").addEventListener("click", () => setExportPage(state.exportPage - 1)); document.getElementById("export-next").addEventListener("click", () => setExportPage(state.exportPage + 1)); document.getElementById("export-page-go").addEventListener("click", () => setExportPage(document.getElementById("export-page-input").value)); document.getElementById("export-page-input").addEventListener("keydown", event => { if (event.key === "Enter") setExportPage(event.target.value); });
 function clearLearningData() { if (!confirm("确定清空本机学习记录吗？此操作不可撤销，建议先导出学习数据。")) return; clearLookupContext(); state.progress = {}; state.events = []; state.quizMistakes = {}; state.parentBackupIds = []; saveProgress(); saveEvents(); saveQuizMistakes(); saveParentBackupIds(); refreshQueue(); updateStats(); renderQuizMistakes(); renderExportPreview(); setDataBackupStatus("学习记录已清空"); }
 document.getElementById("clear-learning-data").addEventListener("click", clearLearningData);
@@ -1637,9 +1637,31 @@ document.addEventListener("keydown", event => {
   if (state.revealed && state.mode !== "quiz" && ["1", "2", "3"].includes(event.key)) { markProgress(currentWord(), ({ "1": "hard", "2": "mid", "3": "easy" })[event.key]); next(); schedulePostRatingRefresh(); }
 });
 window.addEventListener("resize", scheduleCardFit);
-function matchedSearchEntries(query) { return state.searchIndex.map((entry, index) => ({ ...entry, index, score: searchScore(entry.fields, query, state.searchExact, state.searchLogic), sources: matchingSearchSources(entry.fields, query, state.searchExact) })).filter(entry => entry.score > 0).sort((a, b) => b.score - a.score || a.index - b.index); }
+function matchedSearchEntries(query, limit) {
+  const entries = [];
+  let total = 0;
+  const precedes = (a, b) => a.score > b.score || (a.score === b.score && a.index < b.index);
+  state.searchIndex.forEach((entry, index) => {
+    const score = searchScore(entry.fields, query, state.searchExact, state.searchLogic);
+    if (!score) return;
+    total += 1;
+    const candidate = { ...entry, index, score };
+    let low = 0;
+    let high = entries.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (precedes(candidate, entries[middle])) high = middle;
+      else low = middle + 1;
+    }
+    if (low < limit) {
+      entries.splice(low, 0, candidate);
+      if (entries.length > limit) entries.pop();
+    }
+  });
+  return { entries, total };
+}
 function syncSearchPagination(totalPages) { const visible = totalPages > 1; show("search-pagination", visible); setText("search-page-info", totalPages ? `第 ${state.searchPage} / ${totalPages} 页` : ""); const previous = document.getElementById("search-prev"); const nextButton = document.getElementById("search-next"); if (previous) previous.disabled = !visible || state.searchPage <= 1; if (nextButton) nextButton.disabled = !visible || state.searchPage >= totalPages; }
-function setSearchPage(page) { const query = normalizeSearchText(state.search); const totalPages = query ? Math.ceil(matchedSearchEntries(query).length / SEARCH_PAGE_SIZE) : 0; state.searchPage = totalPages ? Math.min(Math.max(1, Math.round(Number(page) || 1)), totalPages) : 1; renderResults(); }
+function setSearchPage(page) { window.clearTimeout(searchRenderTimer); state.searchPage = Math.max(1, Math.round(Number(page) || 1)); renderResults(); }
 function renderResults() {
   const list = document.getElementById("result-list");
   const query = normalizeSearchText(state.search);
@@ -1650,12 +1672,16 @@ function renderResults() {
     syncSearchPagination(0);
     return;
   }
-  const hits = matchedSearchEntries(query);
-  const totalPages = Math.ceil(hits.length / SEARCH_PAGE_SIZE);
-  state.searchPage = totalPages ? Math.min(Math.max(1, state.searchPage), totalPages) : 1;
   const pageStart = (state.searchPage - 1) * SEARCH_PAGE_SIZE;
-  const pageHits = hits.slice(pageStart, pageStart + SEARCH_PAGE_SIZE);
-  setText("result-count", hits.length + " 条");
+  let { entries: hits, total } = matchedSearchEntries(query, pageStart + SEARCH_PAGE_SIZE);
+  const totalPages = Math.ceil(total / SEARCH_PAGE_SIZE);
+  state.searchPage = totalPages ? Math.min(state.searchPage, totalPages) : 1;
+  if (pageStart >= total && state.searchPage !== 1) return renderResults();
+  const pageHits = hits.slice(pageStart, pageStart + SEARCH_PAGE_SIZE).map(entry => ({
+    ...entry,
+    sources: matchingSearchSources(entry.fields, query, state.searchExact)
+  }));
+  setText("result-count", total + " 条");
   syncSearchPagination(totalPages);
   const reserveSlots = totalPages > 1 && pageHits.length;
   list.classList.toggle("has-search-slots", Boolean(reserveSlots));
@@ -1675,6 +1701,22 @@ function renderResults() {
     if (match) openLookupWord(match);
   }));
 }
+let searchRenderTimer = 0;
+function scheduleSearchRender() {
+  window.clearTimeout(searchRenderTimer);
+  searchRenderTimer = window.setTimeout(renderResults, 140);
+}
+const searchInput = document.getElementById("search-input");
+searchInput.addEventListener("input", event => {
+  state.search = event.target.value;
+  state.searchPage = 1;
+  if (!event.isComposing) scheduleSearchRender();
+});
+searchInput.addEventListener("compositionend", event => {
+  state.search = event.target.value;
+  state.searchPage = 1;
+  scheduleSearchRender();
+});
 document.getElementById("search-prev").addEventListener("click", () => setSearchPage(state.searchPage - 1)); document.getElementById("search-next").addEventListener("click", () => setSearchPage(state.searchPage + 1));
-document.getElementById("search-input").addEventListener("input", () => { state.searchPage = 1; renderResults(); }); document.getElementById("search-exact").addEventListener("change", () => { state.searchPage = 1; renderResults(); });
+document.getElementById("search-exact").addEventListener("change", event => { window.clearTimeout(searchRenderTimer); state.searchExact = event.target.checked; state.searchPage = 1; renderResults(); });
 loadData();
