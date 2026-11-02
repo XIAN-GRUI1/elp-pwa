@@ -20,6 +20,7 @@ BOOK_PATTERNS = {
     "postgrad": re.compile(r"_(?:KaoYan(?:_\d+|luan_\d+))\.zip$", re.I),
     "toefl": re.compile(r"_TOEFL(?:_\d+)\.zip$", re.I),
     "sat": re.compile(r"_SAT(?:_\d+)\.zip$", re.I),
+    "entry": re.compile(r"_(?:ChuZhong_3|GaoZhong_3)\.zip$", re.I),
 }
 
 

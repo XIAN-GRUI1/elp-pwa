@@ -36,6 +36,7 @@
           <label class="library-option"><input type="checkbox" data-library="postgrad" checked><span>考研</span><small>9,602</small></label>
           <label class="library-option"><input type="checkbox" data-library="toefl" checked><span>TOEFL</span><small>13,477</small></label>
           <label class="library-option"><input type="checkbox" data-library="sat" checked><span>SAT</span><small>8,887</small></label>
+          <label class="library-option"><input type="checkbox" data-library="entry"><span>入门词汇</span><small>3,231</small></label>
           <label class="library-option"><input type="checkbox" data-library="private"><span>自建词库</span><small id="private-library-count">0</small></label>
           <button id="manage-private-library" class="button button-outline private-library-manage" type="button">编辑自建词库</button>
         </section>
@@ -48,6 +49,7 @@
             <button class="weight-preset" data-preset="postgrad">侧重考研</button>
             <button class="weight-preset" data-preset="toefl">侧重 TOEFL</button>
             <button class="weight-preset" data-preset="sat">侧重 SAT</button>
+            <button class="weight-preset" data-preset="entry">侧重入门</button>
             <button class="weight-preset" data-preset="custom">自定义</button>
           </div>
           <div class="weight-controls">
@@ -55,6 +57,7 @@
             <label class="weight-control"><span><b>考研</b><output id="weight-value-postgrad">25%</output></span><input type="range" min="0" max="100" step="5" value="25" data-weight-library="postgrad"></label>
             <label class="weight-control"><span><b>TOEFL</b><output id="weight-value-toefl">25%</output></span><input type="range" min="0" max="100" step="5" value="25" data-weight-library="toefl"></label>
             <label class="weight-control"><span><b>SAT</b><output id="weight-value-sat">25%</output></span><input type="range" min="0" max="100" step="5" value="25" data-weight-library="sat"></label>
+            <label class="weight-control"><span><b>入门词汇</b><output id="weight-value-entry">25%</output></span><input type="range" min="0" max="100" step="5" value="25" data-weight-library="entry"></label>
             <label class="weight-control"><span><b>自建</b><output id="weight-value-private">25%</output></span><input type="range" min="0" max="100" step="5" value="25" data-weight-library="private"></label>
           </div>
           <div class="weight-actions"><button id="save-custom-weight" class="button button-outline">保存自定义</button><span id="custom-weight-status">手动调整仅对当前分布生效</span></div>

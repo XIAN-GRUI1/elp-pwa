@@ -3,6 +3,7 @@ const LIBRARIES = {
   postgrad: { label: "考研", file: "data/postgrad.json" },
   toefl: { label: "TOEFL", file: "data/toefl.json" },
   sat: { label: "SAT", file: "data/sat.json" },
+  entry: { label: "入门词汇", file: "data/entry.json" },
   private: { label: "自建", file: "" }
 };
 const DICT_FILES = {
@@ -40,11 +41,12 @@ const PRIVATE_WORDS_KEY = "elp-private-words-v1";
 const BACKUP_FORMAT = "elp-learning-data";
 const BACKUP_VERSION = 2;
 const WEIGHT_PRESETS = {
-  equal: { cet6: 25, postgrad: 25, toefl: 25, sat: 25, private: 25 },
-  cet6: { cet6: 70, postgrad: 15, toefl: 10, sat: 5, private: 25 },
-  postgrad: { cet6: 15, postgrad: 70, toefl: 10, sat: 5, private: 25 },
-  toefl: { cet6: 10, postgrad: 10, toefl: 70, sat: 10, private: 25 },
-  sat: { cet6: 10, postgrad: 10, toefl: 10, sat: 70, private: 25 }
+  equal: { cet6: 25, postgrad: 25, toefl: 25, sat: 25, entry: 25, private: 25 },
+  cet6: { cet6: 70, postgrad: 15, toefl: 10, sat: 5, entry: 5, private: 25 },
+  postgrad: { cet6: 15, postgrad: 70, toefl: 10, sat: 5, entry: 5, private: 25 },
+  toefl: { cet6: 10, postgrad: 10, toefl: 70, sat: 10, entry: 5, private: 25 },
+  sat: { cet6: 10, postgrad: 10, toefl: 10, sat: 70, entry: 5, private: 25 },
+  entry: { cet6: 10, postgrad: 5, toefl: 5, sat: 5, entry: 70, private: 25 }
 };
 const EXPORT_PAGE_SIZE = 10;
 const SEARCH_PAGE_SIZE = 10;
@@ -215,7 +217,7 @@ function normalizeBackupData(payload) {
   const directionRatio = Math.min(100, Math.max(0, Math.round(finiteNumber(settings.directionRatio, 75))));
   const theme = settings.theme === "night" ? "night" : "day";
   const dailyTarget = Math.min(200, Math.max(20, Math.round(finiteNumber(settings.dailyTarget, 20))));
-  const weightPreset = ["equal", "cet6", "postgrad", "toefl", "sat", "custom"].includes(settings.weightPreset) ? settings.weightPreset : (matchingWeightPreset(weights) || "custom");
+  const weightPreset = ["equal", "cet6", "postgrad", "toefl", "sat", "entry", "custom"].includes(settings.weightPreset) ? settings.weightPreset : (matchingWeightPreset(weights) || "custom");
   const parentBackupIds = Array.isArray(metadata.parentBackupIds) ? metadata.parentBackupIds.filter(item => typeof item === "string" && item.trim()).slice(-8) : [];
   if (typeof metadata.backupId === "string" && metadata.backupId.trim()) parentBackupIds.push(metadata.backupId);
   return { version: Number(payload.version), backupId: typeof metadata.backupId === "string" ? metadata.backupId : "", progress, events, quizMistakes, privateWords, selected, mode, direction, directionRatio, theme, dailyTarget, weights, customWeights, weightPreset, parentBackupIds: [...new Set(parentBackupIds)].slice(-8) };
