@@ -1079,11 +1079,21 @@ function renderSpellingCard() {
   show("spelling-pattern", partial);
   if (partial) {
     const hidden = new Set(attempt.missing);
-    pattern.innerHTML = [...word.word].map((character, index) => `<span class="${hidden.has(index) ? "is-missing" : ""}" aria-hidden="true">${hidden.has(index) ? "" : escapeHtml(character)}</span>`).join("");
+    let missingIndex = 0;
+    pattern.innerHTML = [...word.word].map((character, index) => {
+      if (!hidden.has(index)) return `<span class="spelling-letter">${escapeHtml(character)}</span>`;
+      const slotIndex = missingIndex++;
+      const value = attempt.result === "correct" ? character : [...attempt.input][slotIndex] || "";
+      return `<input class="spelling-slot-input" type="text" inputmode="text" maxlength="1" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="第 ${slotIndex + 1} 个缺失字母" data-slot="${slotIndex}" value="${escapeHtml(value)}" ${attempt.locked ? "disabled" : ""}>`;
+    }).join("");
     setText("spelling-entry-label", "按顺序填写缺失字母");
+    document.querySelector(".spelling-entry").classList.add("is-hidden");
+    const slots = [...pattern.querySelectorAll(".spelling-slot-input:not(:disabled)")];
+    (slots.find(input => !input.value) || slots[0])?.focus({ preventScroll: true });
   } else {
     pattern.innerHTML = "";
     setText("spelling-entry-label", "英文拼写");
+    document.querySelector(".spelling-entry").classList.remove("is-hidden");
   }
   const input = document.getElementById("spelling-input");
   input.value = attempt.input;
@@ -1131,7 +1141,9 @@ function checkSpelling(event) {
   if (!word) return;
   const attempt = spellingAttemptFor(word);
   if (attempt.locked) return;
-  attempt.input = document.getElementById("spelling-input").value;
+  attempt.input = state.spellingKind === "partial"
+    ? [...document.querySelectorAll(".spelling-slot-input")].map(input => input.value).join("")
+    : document.getElementById("spelling-input").value;
   const entered = normalizedSpelling(attempt.input);
   if (!entered) {
     setText("spelling-feedback", "请先输入拼写");
@@ -1152,14 +1164,16 @@ function checkSpelling(event) {
     attempt.result = "wrong";
   }
   renderSpellingCard();
-  if (!correct) document.getElementById("spelling-input").select();
+  if (!correct) (state.spellingKind === "partial" ? document.querySelector(".spelling-slot-input:not(:disabled)") : document.getElementById("spelling-input"))?.focus();
 }
 function revealSpellingAnswer() {
   const word = currentWord();
   if (!word) return;
   const attempt = spellingAttemptFor(word);
   if (attempt.locked) return;
-  attempt.input = document.getElementById("spelling-input").value;
+  attempt.input = state.spellingKind === "partial"
+    ? [...document.querySelectorAll(".spelling-slot-input")].map(input => input.value).join("")
+    : document.getElementById("spelling-input").value;
   attempt.locked = true;
   attempt.result = "revealed";
   markProgress(word, "hard");
@@ -1551,6 +1565,39 @@ document.getElementById("spelling-input").addEventListener("input", event => {
     const feedback = document.getElementById("spelling-feedback");
     feedback.classList.remove("is-wrong");
     setText("spelling-feedback", "");
+  }
+});
+document.getElementById("spelling-pattern").addEventListener("input", event => {
+  const input = event.target.closest(".spelling-slot-input");
+  if (!input) return;
+  const slots = [...document.querySelectorAll(".spelling-slot-input")];
+  input.value = [...input.value].filter(character => /[a-z]/i.test(character)).slice(-1)[0] || "";
+  const attempt = spellingAttemptFor(currentWord());
+  attempt.input = slots.map(slot => slot.value).join("");
+  if (attempt.result === "wrong") {
+    attempt.result = "";
+    setText("spelling-feedback", "");
+    document.getElementById("spelling-feedback").classList.remove("is-wrong");
+  }
+  const nextSlot = slots.slice(slots.indexOf(input) + 1).find(slot => !slot.value) || slots.find(slot => !slot.value);
+  if (input.value) nextSlot?.focus({ preventScroll: true });
+});
+document.getElementById("spelling-pattern").addEventListener("keydown", event => {
+  const input = event.target.closest(".spelling-slot-input");
+  if (!input) return;
+  const slots = [...document.querySelectorAll(".spelling-slot-input")];
+  const index = slots.indexOf(input);
+  if (event.key === "Backspace" && !input.value && index > 0) {
+    event.preventDefault();
+    slots[index - 1].value = "";
+    slots[index - 1].dispatchEvent(new Event("input", { bubbles: true }));
+    slots[index - 1].focus({ preventScroll: true });
+  } else if (event.key === "ArrowLeft" && index > 0) {
+    event.preventDefault();
+    slots[index - 1].focus({ preventScroll: true });
+  } else if (event.key === "ArrowRight" && index < slots.length - 1) {
+    event.preventDefault();
+    slots[index + 1].focus({ preventScroll: true });
   }
 });
 document.getElementById("spelling-fuzzy").addEventListener("change", event => {
