@@ -10,6 +10,7 @@ import { uniqueBy, normalizeMeaning, normalizeSearchText, searchFields, matching
 
 const INITIAL_LIBRARY_FILE = CORE_LIBRARY_FILES[INITIAL_LIBRARY];
 const FETCH_TIMEOUT_MS = 45000;
+const RUNTIME_DATA_CACHE_NAME = "elp-pwa-data-v1"; // Shared with service-worker.js.
 const STORAGE_KEY = "elp-progress-v1";
 const EVENTS_KEY = "elp-events-v1";
 const QUIZ_MISTAKES_KEY = "elp-quiz-mistakes-v1";
@@ -540,7 +541,17 @@ function refreshBuiltInWordIndex() {
 async function fetchWithTimeout(file) {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try { return await fetch(file, { signal: controller.signal }); } finally { window.clearTimeout(timer); }
+  const beforeWorkerControl = !navigator.serviceWorker?.controller;
+  try {
+    const response = await fetch(file, { signal: controller.signal });
+    // The first page can finish loading its dictionaries before a worker takes
+    // control. Preserve those responses too, without waiting for a second visit.
+    if (beforeWorkerControl && response.ok && file.startsWith("data/") && "caches" in window) {
+      try { await (await caches.open(RUNTIME_DATA_CACHE_NAME)).put(new URL(file, window.location.href).href, response.clone()); }
+      catch (error) { console.warn(`Offline cache unavailable: ${file}`, error); }
+    }
+    return response;
+  } finally { window.clearTimeout(timer); }
 }
 function scheduleDeferred(task, delay = 1000) {
   return new Promise((resolve, reject) => {

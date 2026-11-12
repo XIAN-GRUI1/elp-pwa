@@ -98,3 +98,49 @@ test('v38 to working tree upgrade preserves records and vocabulary then opens of
     await new Promise(resolve => server.close(resolve));
   }
 });
+
+test('first visit caches base dictionaries downloaded before Service Worker control', { timeout: 60000 }, async () => {
+  const root = path.resolve(__dirname, '..');
+  let workerServed = false;
+  const earlyData = new Set();
+  const server = http.createServer((req, res) => {
+    const name = decodeURIComponent(new URL(req.url, 'http://localhost').pathname).replace(/^\/+/, '') || 'index.html';
+    const file = path.resolve(root, name);
+    if (!file.startsWith(root + path.sep)) return res.writeHead(403).end();
+    if (name.startsWith('data/')) {
+      if (!workerServed) earlyData.add(name);
+      const data = name.endsWith('.jsonl') ? '' : JSON.stringify(name.endsWith('-core.json') || name === 'data/entry.json' ? [{ word: 'firstvisitword', translations: [{ translation: '首次访问词条', type: 'n' }] }] : []);
+      return res.writeHead(200, { 'Content-Type': 'application/json' }).end(data);
+    }
+    const send = () => {
+      if (name === 'service-worker.js') workerServed = true;
+      fs.readFile(file, (err, data) => err ? res.writeHead(404).end() : res.writeHead(200, { 'Content-Type': { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css' }[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' }).end(data));
+    };
+    if (name === 'service-worker.js') setTimeout(send, 1500);
+    else send();
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  let browser;
+  try {
+    browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_CHROME_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } : {}) });
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector('#load-status').textContent === '词库已就绪');
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await waitUntil(() => page.evaluate(async () => Boolean(navigator.serviceWorker.controller) && (await navigator.serviceWorker.getRegistration()).active?.state === 'activated'));
+    const baseFiles = ['data/cet6-core.json', 'data/postgrad-core.json', 'data/toefl-core.json', 'data/sat-core.json', 'data/entry.json'];
+    for (const file of baseFiles) assert.equal(earlyData.has(file), true, `${file} must have loaded before the worker`);
+    const cached = await page.evaluate(async () => (await (await caches.open('elp-pwa-data-v1')).keys()).map(request => new URL(request.url).pathname.slice(1)));
+    for (const file of baseFiles) assert.equal(cached.includes(file), true, `${file} must be available offline on the first visit`);
+    await context.setOffline(true);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => document.querySelector('#load-status').textContent === '词库已就绪');
+    await page.locator('#reveal-button').click();
+    assert.equal(await page.locator('#definition').isVisible(), true);
+    await context.close();
+  } finally {
+    if (browser) await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  }
+});

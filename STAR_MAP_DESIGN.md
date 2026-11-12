@@ -158,7 +158,7 @@ flowchart LR
 - `search.mjs`：本地已拆出的索引、匹配和排序；目前学习页面搜索索引基于所选词库，**不能直接假设它已支持完整词库星图搜索**。
 - 自建词库页面由 `savePrivateWord()`、`privateBuiltinDuplicate()` 等负责；`private-words.mjs` 提供词条规范化、列表合并和批量文件解析。编辑、删除、导入及内置词库去重都与新功能有关。
 - 现有学习数据主要使用浏览器本地存储。`learning-records.mjs` 负责学习进度和事件规范化；`backup-format.mjs` 负责备份生成与格式解析；`backup-merge.mjs` 计算事件、进度和错题合并；`app.js` 仍负责导入导出交互、合并预览和写入。备份格式当前为 v2，支持既有 v1 读取；星图尚未接入。跨设备不会自动同步。
-- `service-worker.js` 当前应用壳缓存为 `v48`，并单独管理词库缓存；`manifest.webmanifest` 的启动路径为 `./`。页面和脚本变化要处理缓存版本与离线升级。
+- `service-worker.js` 当前应用壳缓存为 `v49`，并单独管理词库缓存；`manifest.webmanifest` 的启动路径为 `./`。页面和脚本变化要处理缓存版本与离线升级。
 - `tests/` 下的模块测试覆盖已拆分的数据和队列规则。当前工作区可能存在未提交的渐进拆分改动，应保留，不要重置、覆盖或擅自提交。
 
 ## 11. 实施顺序与验收
