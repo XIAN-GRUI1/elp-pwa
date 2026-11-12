@@ -1,0 +1,23 @@
+import assert from "node:assert/strict";
+import { privateWordKey, normalizePrivateWord, normalizePrivateWordList, mergePrivateWordLists, parsePrivateTabular, parsePrivateJson } from "../private-words.mjs";
+
+assert.equal(privateWordKey("  ＨｅＬＬＯ  "), "hello");
+const word = normalizePrivateWord({ word: " Hello ", meaning: "你好；问候", type: "n.", phrases: "say hello | 打招呼", createdAt: 1, updatedAt: 2 });
+assert.equal(word.word, "Hello");
+assert.deepEqual(word.translations, [{ translation: "你好", type: "n." }, { translation: "问候", type: "n." }]);
+assert.deepEqual(word.phrases, [{ phrase: "say hello", translation: "打招呼" }]);
+assert.equal(word.updatedAt, 2);
+const older = { word: "Hello", meaning: "旧", createdAt: 1, updatedAt: 2 };
+const newer = { word: "hello", meaning: "新", createdAt: 1, updatedAt: 3 };
+assert.equal(normalizePrivateWordList([older, newer, { word: "empty" }]).length, 1);
+assert.equal(mergePrivateWordLists([older], [newer])[0].translations[0].translation, "新");
+const csv = parsePrivateTabular('\uFEFF单词,中文释义,例句\r\nhello,"你好,问候","say ""hello"" | 问好"\r\n', ",");
+assert.equal(csv[0].rowNumber, 2);
+assert.equal(csv[0].value.meaning, "你好,问候");
+assert.equal(csv[0].value.sentences, 'say "hello" | 问好');
+assert.equal(parsePrivateTabular("word\tmeaning\ncat\t猫", "\t")[0].value.word, "cat");
+assert.throws(() => parsePrivateTabular('word,meaning\ncat,"猫', ","), /引号/);
+assert.throws(() => parsePrivateTabular("word,type\ncat,n", ","), /必需列/);
+assert.equal(parsePrivateJson('{"entries":[{"word":"cat","meaning":"猫"}]}')[0].value.word, "cat");
+assert.throws(() => parsePrivateJson('{}'), /数组/);
+console.log("private words tests passed");

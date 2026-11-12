@@ -1,28 +1,13 @@
-const LIBRARIES = {
-  cet6: { label: "CET6", file: "data/cet6.json" },
-  postgrad: { label: "考研", file: "data/postgrad.json" },
-  toefl: { label: "TOEFL", file: "data/toefl.json" },
-  sat: { label: "SAT", file: "data/sat.json" },
-  entry: { label: "入门词汇", file: "data/entry.json" },
-  private: { label: "自建", file: "" }
-};
-const DICT_FILES = {
-  cet6: "data/dict-cet6.json",
-  postgrad: "data/dict-postgrad.json",
-  toefl: "data/dict-toefl.json",
-  sat: "data/dict-sat.json"
-};
-const ETYMOLOGY_FILES = { cet6: "data/etymology-cet6.json" };
-const PHONETIC_FILES = {
-  cet6: "data/cet6-sentence.jsonl"
-};
-const INITIAL_LIBRARY = "cet6";
-const CORE_LIBRARY_FILES = {
-  cet6: "data/cet6-core.json",
-  postgrad: "data/postgrad-core.json",
-  toefl: "data/toefl-core.json",
-  sat: "data/sat-core.json"
-};
+import { captureLookupSession, restoreLookupSession } from "./learning-session.mjs";
+import { spellingCandidates as findSpellingCandidates, missingSpellingPositions, normalizedSpelling, isSpellingCorrect } from "./spelling.mjs";
+import { BACKUP_VERSION, buildBackupPayload as createBackupPayload, normalizeBackupData } from "./backup-format.mjs";
+import { buildMergePlan as createMergePlan } from "./backup-merge.mjs";
+import { shuffle, weightedSample as sampleWeighted, queueDirectionList as makeQueueDirectionList, preserveQueueDirections as keepQueueDirections } from "./learning-queue.mjs";
+import { LOOP_REVIEW_MODE, normalizeEventList, progressStorageKey, normalizeProgressMap } from "./learning-records.mjs";
+import { LIBRARIES, DICT_FILES, ETYMOLOGY_FILES, PHONETIC_FILES, INITIAL_LIBRARY, CORE_LIBRARY_FILES, WEIGHT_PRESETS, matchingWeightPreset, mergeLibraryEntries, loadBuiltInLibrary, queryVocabulary } from "./vocabulary.mjs";
+import { privateWordKey, splitPrivateValues, privatePairList, normalizePrivateWord, normalizePrivateWordList, parsePrivateTabular, parsePrivateJson } from "./private-words.mjs";
+import { uniqueBy, normalizeMeaning, normalizeSearchText, searchFields, matchingSearchSources, matchedSearchEntries } from "./search.mjs";
+
 const INITIAL_LIBRARY_FILE = CORE_LIBRARY_FILES[INITIAL_LIBRARY];
 const FETCH_TIMEOUT_MS = 45000;
 const STORAGE_KEY = "elp-progress-v1";
@@ -30,7 +15,6 @@ const EVENTS_KEY = "elp-events-v1";
 const QUIZ_MISTAKES_KEY = "elp-quiz-mistakes-v1";
 const DEVICE_ID_KEY = "elp-device-id-v1";
 const LINEAGE_KEY = "elp-backup-lineage-v1";
-const LOOP_REVIEW_MODE = "loop-review";
 const TARGET_KEY = "elp-daily-target-v1";
 const DIRECTION_KEY = "elp-direction-v1";
 const DIRECTION_RATIO_KEY = "elp-direction-ratio-v1";
@@ -38,16 +22,44 @@ const THEME_KEY = "elp-theme-v1";
 const WEIGHTS_KEY = "elp-library-weights-v1";
 const CUSTOM_WEIGHTS_KEY = "elp-library-custom-weights-v1";
 const PRIVATE_WORDS_KEY = "elp-private-words-v1";
-const BACKUP_FORMAT = "elp-learning-data";
-const BACKUP_VERSION = 2;
-const WEIGHT_PRESETS = {
-  equal: { cet6: 25, postgrad: 25, toefl: 25, sat: 25, entry: 25, private: 25 },
-  cet6: { cet6: 70, postgrad: 15, toefl: 10, sat: 5, entry: 5, private: 25 },
-  postgrad: { cet6: 15, postgrad: 70, toefl: 10, sat: 5, entry: 5, private: 25 },
-  toefl: { cet6: 10, postgrad: 10, toefl: 70, sat: 10, entry: 5, private: 25 },
-  sat: { cet6: 10, postgrad: 10, toefl: 10, sat: 70, entry: 5, private: 25 },
-  entry: { cet6: 10, postgrad: 5, toefl: 5, sat: 5, entry: 70, private: 25 }
-};
+const RESTORE_JOURNAL_KEY = "elp-restore-journal-v1";
+let restoreBlocked = false;
+function recoverInterruptedRestore() {
+  const saved = localStorage.getItem(RESTORE_JOURNAL_KEY);
+  if (!saved) return;
+  const entries = JSON.parse(saved);
+  const allowedKeys = [STORAGE_KEY, EVENTS_KEY, QUIZ_MISTAKES_KEY, LINEAGE_KEY, PRIVATE_WORDS_KEY, TARGET_KEY, DIRECTION_KEY, DIRECTION_RATIO_KEY, THEME_KEY, WEIGHTS_KEY, CUSTOM_WEIGHTS_KEY];
+  if (!Array.isArray(entries) || entries.some(entry => !Array.isArray(entry) || entry.length !== 2 || !allowedKeys.includes(entry[0]) || (entry[1] !== null && typeof entry[1] !== "string"))) throw new Error("本地恢复记录已损坏，请保留独立备份并停止操作。");
+  for (const [key, value] of entries) {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  }
+  localStorage.removeItem(RESTORE_JOURNAL_KEY);
+}
+function writeRestorableEntries(entries) {
+  if (restoreBlocked) throw new Error("数据恢复未完成，请重新打开页面。");
+  const original = entries.map(([key]) => [key, localStorage.getItem(key)]);
+  localStorage.setItem(RESTORE_JOURNAL_KEY, JSON.stringify(original));
+  try {
+    for (const [key, value] of entries) localStorage.setItem(key, value);
+    localStorage.removeItem(RESTORE_JOURNAL_KEY);
+  } catch (error) {
+    try { recoverInterruptedRestore(); }
+    catch {
+      restoreBlocked = true;
+      document.body.inert = true;
+      cancelWeightAnimation();
+      alert("数据恢复未完成，请勿继续操作；释放存储空间后重新打开页面以重试恢复。");
+      throw new Error("数据恢复未完成，请勿继续操作；释放存储空间后重新打开页面以重试恢复。");
+    }
+    throw new Error(`写入失败，原数据已恢复：${error.message}`);
+  }
+}
+try { recoverInterruptedRestore(); }
+catch (error) {
+  alert("上次数据恢复未完成，请勿继续操作；释放存储空间后重新打开页面以重试恢复。");
+  throw error;
+}
 const EXPORT_PAGE_SIZE = 10;
 const SEARCH_PAGE_SIZE = 10;
 const EXPORT_RATINGS = ["hard", "mid", "easy"];
@@ -59,6 +71,7 @@ state.spellingScope = "library";
 state.spellingKind = "full";
 state.spellingAvailableCount = 0;
 state.spellingRangeValid = true;
+state.spellingEndAuto = true;
 state.spellingAttempt = null;
 state.privateWords = loadPrivateWords();
 state.data.private = state.privateWords;
@@ -69,6 +82,7 @@ state.builtInWordSet = new Set();
 state.pendingPrivateImport = null;
 state.privateEditorTab = "single";
 state.failedLibraryIds = [];
+state.libraryStatuses = Object.fromEntries(Object.keys(LIBRARIES).map(id => [id, id === "private" ? "loaded" : "pending"]));
 state.directionRatio = loadDirectionRatio();
 state.queueDirections = [];
 state.loopReviewQueueDirections = [];
@@ -79,9 +93,6 @@ function loadDeviceId() { return loadPersistentId(DEVICE_ID_KEY, "device"); }
 function loadParentBackupIds() { try { const saved = JSON.parse(localStorage.getItem(LINEAGE_KEY)); return Array.isArray(saved) ? saved.filter(item => typeof item === "string" && item.trim()).slice(-8) : []; } catch { return []; } }
 function saveParentBackupIds() { localStorage.setItem(LINEAGE_KEY, JSON.stringify(state.parentBackupIds)); }
 function readJsonStorage(key) { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } }
-function stableLegacyEventId(event, occurrence = 0) { const raw = [event.timestamp, event.word, event.source, event.rating, event.mode, occurrence].join("\u001f"); let first = 2166136261; let second = 5381; for (let index = 0; index < raw.length; index += 1) { const code = raw.charCodeAt(index); first = Math.imul(first ^ code, 16777619); second = Math.imul(second, 33) ^ code; } return `legacy-event-${(first >>> 0).toString(16).padStart(8, "0")}${(second >>> 0).toString(16).padStart(8, "0")}`; }
-function normalizeEvent(event, legacyId = "") { if (!event || typeof event !== "object" || !String(event.word || "").trim() || !Number.isFinite(Number(event.timestamp))) return null; const timestamp = Math.max(0, Math.round(Number(event.timestamp))); const source = Object.prototype.hasOwnProperty.call(LIBRARIES, event.source) ? event.source : ""; const rating = ["hard", "mid", "easy", "skip"].includes(event.rating) ? event.rating : "mid"; const mode = ["learn", "quiz", "review", LOOP_REVIEW_MODE, "spelling"].includes(event.mode) ? event.mode : "learn"; const normalized = { timestamp, word: String(event.word).trim(), source, rating, mode }; const date = new Date(timestamp); const localDay = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; const result = { eventId: typeof event.eventId === "string" && event.eventId.trim() ? event.eventId : legacyId || stableLegacyEventId(normalized), ...normalized, localDay: typeof event.localDay === "string" && event.localDay ? event.localDay : localDay, timezoneOffsetMinutes: Number.isFinite(Number(event.timezoneOffsetMinutes)) ? Number(event.timezoneOffsetMinutes) : null, deviceId: typeof event.deviceId === "string" ? event.deviceId : "" }; if (typeof event.conflictOf === "string" && event.conflictOf) result.conflictOf = event.conflictOf; return result; }
-function normalizeEventList(events) { const counts = new Map(); return events.map(event => { const identity = { timestamp: Math.max(0, Math.round(Number(event?.timestamp) || 0)), word: String(event?.word || "").trim(), source: isLibraryId(event?.source) ? event.source : "", rating: ["hard", "mid", "easy", "skip"].includes(event?.rating) ? event.rating : "mid", mode: ["learn", "quiz", "review", LOOP_REVIEW_MODE, "spelling"].includes(event?.mode) ? event.mode : "learn" }; const signature = [identity.timestamp, identity.word, identity.source, identity.rating, identity.mode].join("\u001f"); const occurrence = counts.get(signature) || 0; counts.set(signature, occurrence + 1); return normalizeEvent(event, stableLegacyEventId(identity, occurrence)); }).filter(Boolean); }
 function loadProgress() { return normalizeProgressMap(readJsonStorage(STORAGE_KEY) || {}); }
 function loadEvents() { const saved = readJsonStorage(EVENTS_KEY); return Array.isArray(saved) ? normalizeEventList(saved) : []; }
 function loadQuizMistakes() { const saved = readJsonStorage(QUIZ_MISTAKES_KEY); return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {}; }
@@ -101,210 +112,13 @@ function saveTheme() { localStorage.setItem(THEME_KEY, state.theme); }
 function saveWeights() { localStorage.setItem(WEIGHTS_KEY, JSON.stringify(state.weights)); }
 function saveCustomWeights() { localStorage.setItem(CUSTOM_WEIGHTS_KEY, JSON.stringify(state.customWeights)); }
 function setDataBackupStatus(text, good = true) { const element = document.getElementById("data-backup-status"); if (element) { element.textContent = text; element.style.color = good ? "var(--muted)" : "var(--red)"; } }
-function isLibraryId(value) { return Object.prototype.hasOwnProperty.call(LIBRARIES, value); }
-function privateWordKey(word) { return String(word || "").normalize("NFKC").trim().toLocaleLowerCase("en-US"); }
-function splitPrivateValues(value) { return String(value || "").split(/[;；\r\n]+/).map(item => item.trim()).filter(Boolean); }
-function privatePairList(value, leftKey, rightKey) {
-  const rows = Array.isArray(value) ? value : splitPrivateValues(value);
-  return rows.map(item => {
-    if (typeof item === "string") {
-      const separator = item.indexOf("|");
-      return { [leftKey]: (separator < 0 ? item : item.slice(0, separator)).trim(), [rightKey]: separator < 0 ? "" : item.slice(separator + 1).trim() };
-    }
-    if (!item || typeof item !== "object") return null;
-    const left = String(item[leftKey] || item.phrase || item.sentence || "").trim();
-    const right = String(item[rightKey] || item.translation || "").trim();
-    return left ? { [leftKey]: left, [rightKey]: right } : null;
-  }).filter(Boolean);
-}
-function normalizePrivateWord(value, fallbackUpdatedAt = Date.now()) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const word = String(value.word || "").normalize("NFKC").trim();
-  if (!word) return null;
-  const rawTranslations = Array.isArray(value.translations) ? value.translations : value.meanings || value.meaning || value.translation || [];
-  const translations = (Array.isArray(rawTranslations) ? rawTranslations : splitPrivateValues(rawTranslations)).map(item => {
-    if (typeof item === "string") return { translation: item.trim(), type: String(value.type || "").trim() };
-    if (!item || typeof item !== "object") return null;
-    const translation = String(item.translation || item.meaning || "").trim();
-    return translation ? { translation, type: String(item.type || value.type || "").trim() } : null;
-  }).filter(item => item?.translation);
-  const phonetics = value.phonetics && typeof value.phonetics === "object" ? value.phonetics : {};
-  const now = Date.now();
-  const createdAt = Math.max(0, Math.round(finiteNumber(value.createdAt, now)));
-  const updatedAt = Math.max(createdAt, Math.round(finiteNumber(value.updatedAt, fallbackUpdatedAt)));
-  return {
-    word,
-    translations,
-    phrases: privatePairList(value.phrases, "phrase", "translation"),
-    sentences: privatePairList(value.sentences, "sentence", "translation"),
-    phonetics: {
-      us: phonetics.us ?? value.phonetic_us ?? value.phoneticUS ?? "",
-      uk: phonetics.uk ?? value.phonetic_uk ?? value.phoneticUK ?? ""
-    },
-    sourceBooks: Array.isArray(value.sourceBooks) ? value.sourceBooks.filter(item => typeof item === "string") : ["自建词库"],
-    createdAt,
-    updatedAt
-  };
-}
-function normalizePrivateWordList(words) {
-  const unique = new Map();
-  (Array.isArray(words) ? words : []).forEach(value => {
-    const word = normalizePrivateWord(value);
-    if (!word || !word.translations.length) return;
-    const key = privateWordKey(word.word);
-    const existing = unique.get(key);
-    if (!existing || word.updatedAt > existing.updatedAt || (word.updatedAt === existing.updatedAt && JSON.stringify(word) > JSON.stringify(existing))) unique.set(key, word);
-  });
-  return [...unique.values()].sort((a, b) => a.word.localeCompare(b.word, "en", { sensitivity: "base" }));
-}
 function loadPrivateWords() { return normalizePrivateWordList(readJsonStorage(PRIVATE_WORDS_KEY) || []); }
 function savePrivateWords(words) { localStorage.setItem(PRIVATE_WORDS_KEY, JSON.stringify(words)); }
-function mergePrivateWordLists(current, incoming) {
-  const merged = new Map();
-  [...(current || []), ...(incoming || [])].forEach(value => {
-    const word = normalizePrivateWord(value);
-    if (!word || !word.translations.length) return;
-    const key = privateWordKey(word.word);
-    const existing = merged.get(key);
-    if (!existing || word.updatedAt > existing.updatedAt || (word.updatedAt === existing.updatedAt && JSON.stringify(word) > JSON.stringify(existing))) merged.set(key, word);
-  });
-  return normalizePrivateWordList([...merged.values()]);
-}
-function progressStorageKey(source, word) { return `${source || "_legacy"}:${word}`; }
-function normalizeProgressItem(item, word, source) { return { word, source, seen: Math.max(0, Math.round(finiteNumber(item?.seen))), correct: Math.max(0, Math.round(finiteNumber(item?.correct))), wrong: Math.max(0, Math.round(finiteNumber(item?.wrong))), skipped: Math.max(0, Math.round(finiteNumber(item?.skipped))), due: Math.max(0, finiteNumber(item?.due)), last: typeof item?.last === "string" ? item.last : "", rating: ["hard", "mid", "easy", "skip"].includes(item?.rating) ? item.rating : "" }; }
-function normalizeProgressMap(raw) { const result = {}; if (!raw || typeof raw !== "object" || Array.isArray(raw)) return result; Object.entries(raw).forEach(([key, item]) => { if (!item || typeof item !== "object") return; const keyParts = String(key).split(":"); const keySource = isLibraryId(keyParts[0]) ? keyParts[0] : ""; const word = String(item.word || (keySource ? keyParts.slice(1).join(":") : key)).trim(); if (!word) return; const source = isLibraryId(item.source) ? item.source : keySource; result[progressStorageKey(source, word)] = normalizeProgressItem(item, word, source); }); return result; }
-function progressRecordParts(key, item) { const source = isLibraryId(item?.source) ? item.source : (isLibraryId(String(key).split(":")[0]) ? String(key).split(":")[0] : ""); const word = String(item?.word || (source ? String(key).slice(source.length + 1) : String(key).replace(/^_legacy:/, ""))).trim(); return { source, word }; }
-function backupHistory() {
-  const history = new Map();
-  const sourceFor = word => Object.keys(LIBRARIES).find(id => (state.data[id] || []).some(item => item.word === word)) || "";
-  state.events.forEach(event => {
-    if (!event?.word) return;
-    const key = `${event.source || sourceFor(event.word)}:${event.word}`;
-    const item = history.get(key) || { word: event.word, source: event.source || sourceFor(event.word), firstLearnedAt: event.timestamp, lastLearnedAt: event.timestamp, attempts: 0, ratings: { hard: 0, mid: 0, easy: 0, skip: 0 } };
-    item.firstLearnedAt = Math.min(item.firstLearnedAt || event.timestamp, event.timestamp);
-    item.lastLearnedAt = Math.max(item.lastLearnedAt || event.timestamp, event.timestamp);
-    item.attempts += 1;
-    if (Object.prototype.hasOwnProperty.call(item.ratings, event.rating)) item.ratings[event.rating] += 1;
-    history.set(key, item);
-  });
-  Object.entries(state.progress).forEach(([storageKey, progress]) => {
-    const parts = progressRecordParts(storageKey, progress); const source = parts.source || sourceFor(parts.word); const word = parts.word; const key = `${source}:${word}`;
-    if (!history.has(key)) history.set(key, { word, source, firstLearnedAt: null, lastLearnedAt: null, attempts: Number(progress.seen) || 0, ratings: { hard: Number(progress.wrong) || 0, mid: 0, easy: Number(progress.correct) || 0, skip: Number(progress.skipped) || 0 } });
-  });
-  return [...history.values()].sort((a, b) => (b.lastLearnedAt || 0) - (a.lastLearnedAt || 0));
-}
-function buildBackupPayload() {
-  const backupId = makeId("backup");
-  return { format: BACKUP_FORMAT, version: BACKUP_VERSION, metadata: { schemaVersion: BACKUP_VERSION, progressKeyFormat: "source:word", backupId, deviceId: state.deviceId, parentBackupIds: [...state.parentBackupIds], exportedAt: new Date().toISOString(), timezoneOffsetMinutes: -new Date().getTimezoneOffset() }, settings: { selected: [...state.selected], mode: state.mode, direction: state.direction, directionRatio: state.directionRatio, theme: state.theme, dailyTarget: state.dailyTarget, weights: { ...state.weights }, customWeights: state.customWeights ? { ...state.customWeights } : null, weightPreset: state.weightPreset }, records: { progress: state.progress, events: state.events, quizMistakes: state.quizMistakes, privateWords: state.privateWords }, history: backupHistory() };
-}
-function finiteNumber(value, fallback = 0) { const number = Number(value); return Number.isFinite(number) ? number : fallback; }
-function normalizeBackupWeights(value, fallback = WEIGHT_PRESETS.equal) { const source = value && typeof value === "object" && !Array.isArray(value) ? value : fallback; return Object.fromEntries(Object.keys(LIBRARIES).map(id => [id, Math.min(100, Math.max(0, finiteNumber(source[id], fallback[id] ?? 25)))])); }
-function normalizeBackupData(payload) {
-  if (!payload || typeof payload !== "object" || Array.isArray(payload) || payload.format !== BACKUP_FORMAT || ![1, BACKUP_VERSION].includes(Number(payload.version))) throw new Error("文件不是兼容的 ELP 学习数据备份");
-  const metadata = payload.metadata && typeof payload.metadata === "object" ? payload.metadata : {};
-  const settings = payload.settings && typeof payload.settings === "object" ? payload.settings : {};
-  const records = payload.records && typeof payload.records === "object" ? payload.records : {};
-  const progress = normalizeProgressMap(records.progress);
-  const events = Array.isArray(records.events) ? normalizeEventList(records.events) : [];
-  const privateWords = Array.isArray(records.privateWords) ? normalizePrivateWordList(records.privateWords) : null;
-  const quizMistakes = {};
-  if (records.quizMistakes && typeof records.quizMistakes === "object" && !Array.isArray(records.quizMistakes)) Object.values(records.quizMistakes).forEach(item => { if (!item || typeof item !== "object" || !String(item.word || "").trim() || !Object.prototype.hasOwnProperty.call(LIBRARIES, item.source)) return; const word = String(item.word).trim(); quizMistakes[`${item.source}:${word}`] = { word, source: item.source, count: Math.max(1, Math.round(finiteNumber(item.count, 1))), firstWrongAt: Math.max(0, Math.round(finiteNumber(item.firstWrongAt))), lastWrongAt: Math.max(0, Math.round(finiteNumber(item.lastWrongAt))) }; });
-  const selected = Array.isArray(settings.selected) ? settings.selected.filter(id => Object.prototype.hasOwnProperty.call(LIBRARIES, id)) : Object.keys(LIBRARIES).filter(id => id !== "private");
-  const weights = normalizeBackupWeights(settings.weights);
-  const customWeights = settings.customWeights === null || settings.customWeights === undefined ? null : normalizeBackupWeights(settings.customWeights);
-  const mode = ["learn", "quiz", "review", LOOP_REVIEW_MODE, "spelling"].includes(settings.mode) ? settings.mode : "learn";
-  const direction = ["zh-en", "en-zh", "random"].includes(settings.direction) ? settings.direction : "en-zh";
-  const directionRatio = Math.min(100, Math.max(0, Math.round(finiteNumber(settings.directionRatio, 75))));
-  const theme = settings.theme === "night" ? "night" : "day";
-  const dailyTarget = Math.min(200, Math.max(20, Math.round(finiteNumber(settings.dailyTarget, 20))));
-  const weightPreset = ["equal", "cet6", "postgrad", "toefl", "sat", "entry", "custom"].includes(settings.weightPreset) ? settings.weightPreset : (matchingWeightPreset(weights) || "custom");
-  const parentBackupIds = Array.isArray(metadata.parentBackupIds) ? metadata.parentBackupIds.filter(item => typeof item === "string" && item.trim()).slice(-8) : [];
-  if (typeof metadata.backupId === "string" && metadata.backupId.trim()) parentBackupIds.push(metadata.backupId);
-  return { version: Number(payload.version), backupId: typeof metadata.backupId === "string" ? metadata.backupId : "", progress, events, quizMistakes, privateWords, selected, mode, direction, directionRatio, theme, dailyTarget, weights, customWeights, weightPreset, parentBackupIds: [...new Set(parentBackupIds)].slice(-8) };
-}
-function eventContentSignature(event) { return JSON.stringify([event.timestamp, event.word, event.source, event.rating, event.mode, event.localDay, event.timezoneOffsetMinutes, event.deviceId]); }
-function stableHash(value) { let first = 2166136261; let second = 5381; for (let index = 0; index < value.length; index += 1) { const code = value.charCodeAt(index); first = Math.imul(first ^ code, 16777619); second = Math.imul(second, 33) ^ code; } return `${(first >>> 0).toString(16).padStart(8, "0")}${(second >>> 0).toString(16).padStart(8, "0")}`; }
-function mergeEventLists(currentEvents, incomingEvents) {
-  const merged = new Map(); let idConflicts = 0;
-  const compareText = (left, right) => left < right ? -1 : left > right ? 1 : 0;
-  const add = event => {
-    const normalized = normalizeEvent(event); if (!normalized) return;
-    const signature = eventContentSignature(normalized); const existing = merged.get(normalized.eventId);
-    if (!existing) { merged.set(normalized.eventId, normalized); return; }
-    if (eventContentSignature(existing) === signature) return;
-    idConflicts += 1;
-    const existingSignature = eventContentSignature(existing); const primary = compareText(signature, existingSignature) < 0 ? normalized : existing; const alternate = primary === existing ? normalized : existing;
-    merged.set(normalized.eventId, { ...primary, eventId: normalized.eventId });
-    const conflictId = `${normalized.eventId}~${stableHash(eventContentSignature(alternate))}`;
-    const conflicting = { ...alternate, eventId: conflictId, conflictOf: normalized.eventId };
-    const existingConflict = merged.get(conflictId);
-    if (!existingConflict) merged.set(conflictId, conflicting);
-  };
-  currentEvents.forEach(add); incomingEvents.forEach(add);
-  const identities = list => new Set(list.map(event => normalizeEvent(event)).filter(Boolean).map(event => JSON.stringify([event.eventId, eventContentSignature(event)])));
-  const currentIdentities = identities(currentEvents); const incomingIdentities = identities(incomingEvents); const sharedEvents = [...currentIdentities].filter(identity => incomingIdentities.has(identity)).length;
-  const events = [...merged.values()].sort((a, b) => a.timestamp - b.timestamp || compareText(a.deviceId, b.deviceId) || compareText(a.eventId, b.eventId));
-  const tiedCounts = new Map();
-  events.forEach(event => { const key = `${event.timestamp}\u001f${event.source}\u001f${event.word}`; tiedCounts.set(key, (tiedCounts.get(key) || 0) + 1); });
-  const tiedWords = new Set([...tiedCounts].filter(([, count]) => count > 1).map(([key]) => key.slice(key.indexOf("\u001f") + 1)));
-  return { events, sharedEvents, currentOnly: currentIdentities.size - sharedEvents, incomingOnly: incomingIdentities.size - sharedEvents, idConflicts, tiedWords: tiedWords.size };
-}
-function eventCounts(events, predicate = () => true) {
-  const counts = {};
-  events.filter(predicate).forEach(event => {
-    const key = progressStorageKey(event.source, event.word); const item = counts[key] || { seen: 0, correct: 0, wrong: 0, skipped: 0 };
-    item.seen += 1; if (event.rating === "easy") item.correct += 1; else if (event.rating === "skip") item.skipped += 1; else item.wrong += 1; counts[key] = item;
-  });
-  return counts;
-}
-function mergeProgressFromEvents(leftProgress, leftEvents, rightProgress, rightEvents, events) {
-  const leftCounts = eventCounts(leftEvents); const rightCounts = eventCounts(rightEvents); const mergedCounts = eventCounts(events); const base = new Map(); const candidates = new Map();
-  [[leftProgress, leftCounts], [rightProgress, rightCounts]].forEach(([progress, counts]) => {
-    Object.entries(progress).forEach(([key, record]) => {
-      const eventCount = counts[key] || {}; const baseCount = { seen: Math.max(0, record.seen - (eventCount.seen || 0)), correct: Math.max(0, record.correct - (eventCount.correct || 0)), wrong: Math.max(0, record.wrong - (eventCount.wrong || 0)), skipped: Math.max(0, record.skipped - (eventCount.skipped || 0)) };
-      const previous = base.get(key) || { seen: 0, correct: 0, wrong: 0, skipped: 0 };
-      base.set(key, Object.fromEntries(Object.keys(baseCount).map(field => [field, Math.max(previous[field], baseCount[field])])));
-      const stored = candidates.get(key) || []; stored.push(record); candidates.set(key, stored);
-    });
-  });
-  const result = {}; const latestEventByKey = new Map(); events.forEach(event => latestEventByKey.set(progressStorageKey(event.source, event.word), event)); const allKeys = new Set([...base.keys(), ...Object.keys(mergedCounts)]);
-  allKeys.forEach(key => {
-    const baseline = base.get(key) || { seen: 0, correct: 0, wrong: 0, skipped: 0 }; const combined = mergedCounts[key] || { seen: 0, correct: 0, wrong: 0, skipped: 0 }; const event = latestEventByKey.get(key); const previous = (candidates.get(key) || []).sort((a, b) => b.seen - a.seen || b.due - a.due || b.last.localeCompare(a.last))[0];
-    const sourceWord = event ? { source: event.source, word: event.word } : (() => { const parts = String(key).split(":"); const source = isLibraryId(parts[0]) ? parts[0] : ""; return { source, word: source ? parts.slice(1).join(":") : parts.slice(1).join(":") }; })();
-    result[key] = { word: sourceWord.word || previous?.word || "", source: sourceWord.source, seen: baseline.seen + combined.seen, correct: baseline.correct + combined.correct, wrong: baseline.wrong + combined.wrong, skipped: baseline.skipped + combined.skipped, due: event ? event.timestamp + (event.rating === "easy" ? 7 : event.rating === "mid" ? 2 : 0) * 86400000 : previous?.due || 0, last: event ? event.localDay : previous?.last || "", rating: event ? event.rating : previous?.rating || "" };
-  });
-  return result;
-}
-function mergeQuizMistakes(left, leftEvents, right, rightEvents, events) {
-  const wrongCounts = list => { const counts = {}; list.filter(event => event.mode === "quiz" && event.rating === "hard").forEach(event => { const key = `${event.source}:${event.word}`; counts[key] = (counts[key] || 0) + 1; }); return counts; };
-  const leftWrong = wrongCounts(leftEvents); const rightWrong = wrongCounts(rightEvents); const mergedWrong = {}; const mergedWrongTimes = {}; const result = {}; const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
-  events.forEach(event => {
-    if (event.mode !== "quiz" || event.rating !== "hard") return;
-    const key = `${event.source}:${event.word}`; mergedWrong[key] = (mergedWrong[key] || 0) + 1; keys.add(key);
-    const times = mergedWrongTimes[key] || { first: event.timestamp, last: event.timestamp }; times.first = Math.min(times.first, event.timestamp); times.last = Math.max(times.last, event.timestamp); mergedWrongTimes[key] = times;
-  });
-  keys.forEach(key => {
-    const records = [left[key], right[key]].filter(Boolean); const baseline = Math.max(0, left[key] ? left[key].count - (leftWrong[key] || 0) : 0, right[key] ? right[key].count - (rightWrong[key] || 0) : 0); const count = baseline + (mergedWrong[key] || 0); if (!count) return;
-    const eventTimes = mergedWrongTimes[key]; const firstWrongAt = records.reduce((value, item) => item.firstWrongAt ? Math.min(value, item.firstWrongAt) : value, eventTimes?.first ?? Infinity); const lastWrongAt = records.reduce((value, item) => Math.max(value, item.lastWrongAt || 0), eventTimes?.last ?? 0); const [source, ...wordParts] = key.split(":"); const word = wordParts.join(":");
-    result[key] = { word, source, count, firstWrongAt: Number.isFinite(firstWrongAt) ? firstWrongAt : 0, lastWrongAt: Number.isFinite(lastWrongAt) ? lastWrongAt : 0 };
-  });
-  return result;
-}
-function buildMergePlan(payload) {
-  const merged = mergeEventLists(state.events, payload.events); const progress = mergeProgressFromEvents(state.progress, state.events, payload.progress, payload.events, merged.events); const quizMistakes = mergeQuizMistakes(state.quizMistakes, state.events, payload.quizMistakes, payload.events, merged.events);
-  const mergedEventCounts = eventCounts(merged.events); const legacyKeys = new Set(Object.entries(progress).filter(([key, record]) => record.seen > (mergedEventCounts[key]?.seen || 0)).map(([, record]) => record.word));
-  const privateWords = mergePrivateWordLists(state.privateWords, payload.privateWords || []);
-  return { ...merged, progress, quizMistakes, privateWords, legacyWords: legacyKeys.size, backupId: payload.backupId, parentBackupIds: payload.parentBackupIds };
-}
+function buildBackupPayload() { return createBackupPayload(state, makeId); }
+function buildMergePlan(payload) { return createMergePlan(state, payload); }
 function applyMergedRecords(plan) {
-  const oldValues = [STORAGE_KEY, EVENTS_KEY, QUIZ_MISTAKES_KEY, LINEAGE_KEY, PRIVATE_WORDS_KEY].map(key => [key, localStorage.getItem(key)]);
   const parentBackupIds = [...new Set([...state.parentBackupIds, ...plan.parentBackupIds, ...(plan.backupId ? [plan.backupId] : [])])].slice(-8);
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(plan.progress)); localStorage.setItem(EVENTS_KEY, JSON.stringify(plan.events)); localStorage.setItem(QUIZ_MISTAKES_KEY, JSON.stringify(plan.quizMistakes)); localStorage.setItem(LINEAGE_KEY, JSON.stringify(parentBackupIds)); localStorage.setItem(PRIVATE_WORDS_KEY, JSON.stringify(plan.privateWords));
-  } catch (error) {
-    oldValues.forEach(([key, value]) => { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value); });
-    throw new Error(`合并结果无法保存，原学习记录已恢复：${error.message || "存储空间不足"}`);
-  }
+  writeRestorableEntries([[STORAGE_KEY, JSON.stringify(plan.progress)], [EVENTS_KEY, JSON.stringify(plan.events)], [QUIZ_MISTAKES_KEY, JSON.stringify(plan.quizMistakes)], [LINEAGE_KEY, JSON.stringify(parentBackupIds)], [PRIVATE_WORDS_KEY, JSON.stringify(plan.privateWords)]]);
   clearLookupContext(); state.progress = plan.progress; state.events = plan.events; state.quizMistakes = plan.quizMistakes; state.privateWords = plan.privateWords; state.data.private = state.privateWords; state.parentBackupIds = parentBackupIds;
   rebuildSelectedWordIndex(); updateLibraryCounts(); renderPrivateWordList();
   state.queue = []; state.position = 0; state.loopReviewQueue = []; state.loopReviewPosition = 0; state.loopReviewReviewedCount = 0; state.loopReviewActive = false; state.revealed = false; state.quizAnswered = false; state.currentRated = false;
@@ -346,13 +160,15 @@ async function importLearningData(file) {
   try {
     const payload = normalizeBackupData(JSON.parse(await file.text()));
     if (!confirm("导入会覆盖当前学习记录、历史记录和偏好设置，确定继续吗？")) return;
-    clearLookupContext(); state.progress = payload.progress; state.events = payload.events; state.quizMistakes = payload.quizMistakes; if (payload.privateWords) { state.privateWords = payload.privateWords; state.data.private = state.privateWords; savePrivateWords(state.privateWords); } state.selected = payload.selected; state.mode = payload.mode; state.direction = payload.direction; state.directionRatio = payload.directionRatio; state.theme = payload.theme; state.dailyTarget = payload.dailyTarget; state.weights = payload.weights; state.customWeights = payload.customWeights; state.weightPreset = payload.weightPreset; state.parentBackupIds = payload.parentBackupIds; saveParentBackupIds();
-    saveProgress(); saveEvents(); saveQuizMistakes(); saveDailyTarget(); saveDirection(); saveDirectionRatio(); saveTheme(); saveWeights(); saveCustomWeights();
+    const entries = [[STORAGE_KEY, JSON.stringify(payload.progress)], [EVENTS_KEY, JSON.stringify(payload.events)], [QUIZ_MISTAKES_KEY, JSON.stringify(payload.quizMistakes)], [LINEAGE_KEY, JSON.stringify(payload.parentBackupIds)], [TARGET_KEY, String(payload.dailyTarget)], [DIRECTION_KEY, payload.direction], [DIRECTION_RATIO_KEY, String(payload.directionRatio)], [THEME_KEY, payload.theme], [WEIGHTS_KEY, JSON.stringify(payload.weights)], [CUSTOM_WEIGHTS_KEY, JSON.stringify(payload.customWeights)]];
+    if (payload.privateWords) entries.unshift([PRIVATE_WORDS_KEY, JSON.stringify(payload.privateWords)]);
+    writeRestorableEntries(entries);
+    clearLookupContext(); state.progress = payload.progress; state.events = payload.events; state.quizMistakes = payload.quizMistakes; if (payload.privateWords) { state.privateWords = payload.privateWords; state.data.private = state.privateWords; } state.selected = payload.selected; state.mode = payload.mode; state.direction = payload.direction; state.directionRatio = payload.directionRatio; state.theme = payload.theme; state.dailyTarget = payload.dailyTarget; state.weights = payload.weights; state.customWeights = payload.customWeights; state.weightPreset = payload.weightPreset; state.parentBackupIds = payload.parentBackupIds;
     document.querySelectorAll("[data-library]").forEach(input => { input.checked = state.selected.includes(input.dataset.library); });
     document.querySelectorAll("[data-mode]").forEach(button => button.classList.toggle("active", button.dataset.mode === state.mode));
     setText("mode-title", modeTitle(state.mode)); syncLoopReviewControls();
     state.queue = []; state.position = 0; state.loopReviewQueue = []; state.loopReviewPosition = 0; state.loopReviewReviewedCount = 0; state.loopReviewActive = false; state.revealed = false; state.quizAnswered = false; state.currentRated = false; state.exportPage = 1; state.exportQuery = ""; document.getElementById("export-search").value = "";
-    rebuildSelectedWordIndex(); updateLibraryCounts(); renderPrivateWordList(); applyDailyTarget(state.dailyTarget); syncDirectionButtons(); syncTheme(); syncWeightControls(); setDefaultLoopReviewRange(); if (state.mode === LOOP_REVIEW_MODE) applyLoopReviewRange(); else refreshQueue(); updateStats(); renderResults(); renderQuizMistakes(); renderExportPreview(); setDataBackupStatus(`已导入 ${Object.keys(state.progress).length} 个词条、${state.events.length} 条记录和 ${state.privateWords.length} 个自建词`);
+    rebuildSelectedWordIndex(); updateLibraryCounts(); renderPrivateWordList(); applyDailyTarget(state.dailyTarget, false); syncDirectionButtons(); syncTheme(); syncWeightControls(); setDefaultLoopReviewRange(); if (state.mode === LOOP_REVIEW_MODE) applyLoopReviewRange(); else refreshQueue(); updateStats(); renderResults(); renderQuizMistakes(); renderExportPreview(); setDataBackupStatus(`已导入 ${Object.keys(state.progress).length} 个词条、${state.events.length} 条记录和 ${state.privateWords.length} 个自建词`);
   } catch (error) { setDataBackupStatus(error.message || "导入失败，请选择 ELP 导出的 JSON 文件", false); }
 }
 function librarySearchIndexFor(id) {
@@ -374,11 +190,12 @@ function rebuildSelectedWordIndex() {
 }
 function allSelectedWords() { return state.selectedWords; }
 function allVocabularyWords() { return Object.keys(LIBRARIES).flatMap(id => (state.data[id] || []).map(entry => ({ ...entry, source: id }))); }
+export function queryAllVocabulary(spelling) { return queryVocabulary(state.data, state.libraryStatuses, spelling); }
 function selectedWordFor(word, source = "") { return state.selectedWordByKey.get(`${source}:${word}`) || state.selectedWordByWord.get(word); }
 function currentWord() { return state.queue[state.position]; }
 function saveLookupContext() {
-  if (state.lookupContext || state.mode !== "learn" || !currentWord()) return;
-  state.lookupContext = { mode: state.mode, queue: [...state.queue], queueDirections: [...state.queueDirections], position: state.position, revealed: state.revealed, quizAnswered: state.quizAnswered, currentRated: state.currentRated };
+  const snapshot = captureLookupSession(state);
+  if (snapshot) state.lookupContext = snapshot;
 }
 function clearLookupContext() { state.lookupContext = null; }
 function openLookupWord(word) {
@@ -389,9 +206,9 @@ function openLookupWord(word) {
   renderCard(); centerStudyPanelAfterChange();
 }
 function returnToLearningQueue() {
-  const context = state.lookupContext;
-  if (!context) return;
-  state.mode = context.mode; state.queue = context.queue; state.queueDirections = context.queueDirections || queueDirectionList(context.queue); state.position = context.position; state.revealed = context.revealed; state.quizAnswered = context.quizAnswered; state.currentRated = context.currentRated; state.lookupContext = null;
+  const restored = restoreLookupSession(state.lookupContext, queueDirectionList);
+  if (!restored) return;
+  Object.assign(state, restored);
   document.querySelectorAll("[data-mode]").forEach(item => item.classList.toggle("active", item.dataset.mode === state.mode));
   setText("mode-title", modeTitle(state.mode)); syncLoopReviewControls(); renderCard(); centerStudyPanelAfterChange();
 }
@@ -457,6 +274,7 @@ function confirmDateTimeDialog() {
   const target = document.getElementById(state.activeDateTimeTarget);
   if (!target) return;
   if (state.activeDateTimeTarget === "export-end") state.exportEndAuto = false;
+  if (state.activeDateTimeTarget === "spelling-learned-end") state.spellingEndAuto = false;
   target.value = localDateTimeValue(result);
   syncDateTimeDisplays();
   if (state.activeDateTimeTarget.startsWith("loop-review-")) markLoopReviewRangeTouched();
@@ -474,7 +292,7 @@ function setDefaultLoopReviewRange({ refreshEnd = false } = {}) {
     start.setDate(start.getDate() - 7);
     startInput.value = localDateTimeValue(start);
   }
-  if (!endInput.value || (refreshEnd && !state.loopReviewRangeTouched)) endInput.value = localDateTimeValue(end);
+  if (!endInput.value || (refreshEnd && !state.loopReviewRangeTouched)) endInput.value = localDateTimeValue(new Date(end.getTime() + 60000));
   syncDateTimeDisplays();
 }
 function setDefaultSpellingDateRange() {
@@ -490,7 +308,7 @@ function setDefaultSpellingDateRange() {
   });
   recordedTimestamps.sort((a, b) => a - b);
   if (!startInput.value) startInput.value = localDateTimeValue(new Date(recordedTimestamps[0] ?? Date.now()));
-  if (!endInput.value) endInput.value = localDateTimeValue(new Date());
+  if (!endInput.value || state.spellingEndAuto) endInput.value = localDateTimeValue(new Date(Date.now() + 60000));
   syncDateTimeDisplays();
 }
 function spellingDateRange() {
@@ -566,23 +384,6 @@ function applyLoopReviewRange() {
 function todayKey() { const now = new Date(); const pad = value => String(value).padStart(2, "0"); return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`; }
 function todayLearnedCount() { return Object.values(state.progress).filter(item => item.last === todayKey()).length; }
 function progressFor(word) { const source = typeof word === "object" ? word.source : ""; const value = typeof word === "object" ? word.word : word; const exact = state.progress[progressStorageKey(source, value)]; const legacy = state.progress[progressStorageKey("", value)]; return { word: value, source, seen: 0, correct: 0, wrong: 0, skipped: 0, due: 0, last: "", rating: "", ...(legacy || {}), ...(exact || {}) }; }
-function uniqueBy(items, keyFor) { const seen = new Set(); return items.filter(item => { const key = keyFor(item); if (seen.has(key)) return false; seen.add(key); return true; }); }
-function mergeLibraryEntries(entries) {
-  const merged = new Map();
-  entries.forEach(entry => {
-    if (!entry?.word) return;
-    const key = String(entry.word).trim().toLowerCase();
-    const existing = merged.get(key) || { ...entry, translations: [], phrases: [], sentences: [], examSentences: [], phonetics: {}, sourceBooks: [] };
-    existing.translations = uniqueBy([...existing.translations, ...(entry.translations || [])], item => `${String(item.translation || "").trim()}|${item.type || ""}`);
-    existing.phrases = uniqueBy([...existing.phrases, ...(entry.phrases || [])], item => `${String(item.phrase || "").trim()}|${String(item.translation || "").trim()}`);
-    existing.sentences = uniqueBy([...existing.sentences, ...(entry.sentences || [])], item => `${String(item.sentence || "").trim()}|${String(item.translation || "").trim()}`).slice(0, 4);
-    existing.examSentences = uniqueBy([...existing.examSentences, ...(entry.examSentences || [])], item => `${String(item.sentence || "").trim()}|${String(item.source || "").trim()}`).slice(0, 4);
-    existing.phonetics = { ...(existing.phonetics || {}), ...(entry.phonetics || {}) };
-    existing.sourceBooks = uniqueBy([...(existing.sourceBooks || []), ...(entry.sourceBooks || [])], item => item);
-    merged.set(key, existing);
-  });
-  return [...merged.values()];
-}
 function applyEtymologyEntries(payload) {
   const entries = payload && typeof payload.entries === "object" && !Array.isArray(payload.entries) ? payload.entries : {};
   state.data.cet6 = (state.data.cet6 || []).map(entry => {
@@ -628,58 +429,9 @@ function schedulePostRatingRefresh() {
     }, 0);
   });
 }
-function shuffle(items) { const result = [...items]; for (let index = result.length - 1; index > 0; index -= 1) { const randomIndex = Math.floor(Math.random() * (index + 1)); [result[index], result[randomIndex]] = [result[randomIndex], result[index]]; } return result; }
 function setText(id, value) { document.getElementById(id).textContent = value; }
 function show(id, visible = true) { document.getElementById(id).classList.toggle("is-hidden", !visible); }
-function normalizeMeaning(value) { return String(value || "").replace(/^\([^)]{1,12}\)\s*/, "").replace(/\s*[<＜]\s*$/, "").replace(/\s*([,，;；])\s*/g, "$1").trim(); }
 function meanings(word) { return uniqueBy((word.translations || []).map(t => { const translation = normalizeMeaning(t.translation); return `${translation}${t.type ? ` (${t.type})` : ""}`; }).filter(Boolean), value => value); }
-function normalizeSearchText(value) { const normalized = String(value || "").normalize("NFKC").toLocaleLowerCase("zh-CN"); return normalizeMeaning(normalized).replace(/\s+/g, " ").trim(); }
-function searchFields(word) {
-  const fields = [
-    { type: "单词", value: word.word },
-    ...(word.translations || []).map(item => ({ type: "释义", value: item?.translation })),
-    ...(word.phrases || []).flatMap(item => [
-      { type: "短语", value: item?.phrase },
-      { type: "短语译文", value: item?.translation }
-    ]),
-    ...(word.sentences || []).flatMap(item => [
-      { type: "例句", value: item?.sentence },
-      { type: "例句译文", value: item?.translation }
-    ]),
-    ...(word.examSentences || []).map(item => ({ type: "真题句子", value: item?.sentence }))
-  ];
-  return uniqueBy(fields.flatMap(({ type, value }) => {
-    const display = normalizeMeaning(value);
-    const normalized = normalizeSearchText(display);
-    return normalized ? [...new Set([normalized, ...normalized.split(/[,，;；、|/]+/).map(item => item.trim()).filter(Boolean)])]
-      .map(text => ({ type, text, display })) : [];
-  }), field => `${field.type}\u001f${field.text}\u001f${field.display}`);
-}
-function searchScore(fields, query, exact = false, logic = "all") {
-  const word = fields.find(field => field.type === "单词")?.text || "";
-  const supportingFields = fields.filter(field => field.type !== "单词").map(field => field.text);
-  const values = fields.map(field => field.text);
-  const terms = [...new Set(query.split(/\s+/).filter(Boolean))];
-  const matchesTerm = (value, term) => exact ? value === term : value.includes(term);
-  const matchedTerms = terms.filter(term => values.some(value => matchesTerm(value, term)));
-  if (logic === "any" ? matchedTerms.length === 0 : matchedTerms.length !== terms.length) return 0;
-  if (terms.length > 1) {
-    const exactTermMatches = matchedTerms.filter(term => values.some(value => value === term)).length;
-    const wordTermMatches = matchedTerms.filter(term => matchesTerm(word, term)).length;
-    return 100 + matchedTerms.length * 40 + exactTermMatches * 15 + wordTermMatches * 10;
-  }
-  if (word === query) return 400;
-  if (!exact && word.startsWith(query)) return 300;
-  if (supportingFields.some(value => value === query)) return 250;
-  if (exact) return 0;
-  if (!exact && word.includes(query)) return 200;
-  if (!exact && supportingFields.some(value => value.includes(query))) return 100;
-  return 0;
-}
-function matchingSearchSources(fields, query, exact = false) {
-  const terms = [...new Set(query.split(/\s+/).filter(Boolean))];
-  return uniqueBy(fields.filter(field => terms.some(term => exact ? field.text === term : field.text.includes(term))), field => `${field.type}\u001f${field.display}`);
-}
 function syncSearchLogicControls() {
   document.querySelectorAll("[data-search-logic]").forEach(button => {
     const active = button.dataset.searchLogic === state.searchLogic;
@@ -688,17 +440,11 @@ function syncSearchLogicControls() {
   });
 }
 function setStatus(text, good = true) { const el = document.getElementById("load-status"); el.textContent = text; el.style.color = good ? "var(--green)" : "var(--red)"; }
-function applyDailyTarget(value) { const numeric = Number(value); state.dailyTarget = Number.isFinite(numeric) ? Math.min(200, Math.max(20, Math.round(numeric))) : 20; saveDailyTarget(); document.getElementById("daily-target").value = state.dailyTarget; setText("daily-target-label", state.dailyTarget); }
+function applyDailyTarget(value, persist = true) { const numeric = Number(value); state.dailyTarget = Number.isFinite(numeric) ? Math.min(200, Math.max(20, Math.round(numeric))) : 20; if (persist) saveDailyTarget(); document.getElementById("daily-target").value = state.dailyTarget; setText("daily-target-label", state.dailyTarget); }
 function currentDirection() { return state.direction === "random" ? (state.queueDirections[state.position] || (state.directionRatio >= 50 ? "zh-en" : "en-zh")) : state.direction; }
-function queueDirectionList(words) {
-  if (state.direction !== "random") return words.map(() => state.direction);
-  const zhToEnCount = Math.round(words.length * state.directionRatio / 100);
-  return shuffle([...Array(zhToEnCount).fill("zh-en"), ...Array(words.length - zhToEnCount).fill("en-zh")]);
-}
-function preserveQueueDirections(words, directions, position, preserveCompleted) {
-  const prefix = preserveCompleted ? directions.slice(0, Math.min(position, words.length)) : [];
-  return [...prefix, ...queueDirectionList(words.slice(prefix.length))];
-}
+function queueDirectionList(words) { return makeQueueDirectionList(words, state.direction, state.directionRatio); }
+function preserveQueueDirections(words, directions, position, preserveCompleted) { return keepQueueDirections(words, directions, position, preserveCompleted, state.direction, state.directionRatio); }
+function weightedSample(items, count) { return sampleWeighted(items, count, state.weights); }
 function syncQueueDirectionAssignments(preserveCompleted = false) {
   state.queueDirections = preserveQueueDirections(state.queue, state.queueDirections, state.position, preserveCompleted);
   if (state.mode === LOOP_REVIEW_MODE && state.loopReviewActive) state.loopReviewQueueDirections = [...state.queueDirections];
@@ -733,7 +479,6 @@ function resetCurrentDirectionCard() {
   if (state.lookupContext) { state.lookupContext.revealed = false; state.lookupContext.quizAnswered = false; state.lookupContext.currentRated = false; }
   if (state.mode === LOOP_REVIEW_MODE) { state.loopReviewRevealed = false; state.loopReviewQuizAnswered = false; state.loopReviewCurrentRated = false; }
 }
-function matchingWeightPreset(weights) { return Object.keys(WEIGHT_PRESETS).find(name => Object.keys(LIBRARIES).every(id => weights[id] === WEIGHT_PRESETS[name][id])); }
 function syncWeightControls() { document.querySelectorAll("[data-weight-library]").forEach(input => { const id = input.dataset.weightLibrary; const value = state.weights[id] ?? 25; const active = state.selected.includes(id); input.value = value; input.disabled = !active; input.closest(".weight-control")?.classList.toggle("is-disabled", !active); const output = document.getElementById(`weight-value-${id}`); if (output) output.textContent = active ? `${value}%` : "未启用"; }); document.querySelectorAll("[data-preset]").forEach(button => button.classList.toggle("active", button.dataset.preset === state.weightPreset)); const saved = Boolean(state.customWeights); const matchesSaved = saved && Object.keys(LIBRARIES).every(id => state.weights[id] === state.customWeights[id]); const saveButton = document.getElementById("save-custom-weight"); if (saveButton) saveButton.textContent = saved ? "更新自定义" : "保存自定义"; const status = document.getElementById("custom-weight-status"); if (status) status.textContent = !saved ? "手动调整仅对当前分布生效" : (state.weightPreset === "custom" && !matchesSaved ? "本次调整尚未保存，点击更新自定义" : "可随时加载已保存的自定义分布"); }
 function cancelWeightAnimation() { if (state.weightAnimation) { cancelAnimationFrame(state.weightAnimation); state.weightAnimation = null; } }
 function animateWeightPreset(name, target) { cancelWeightAnimation(); const start = { ...state.weights }; const startedAt = performance.now(); const duration = 520; const step = now => { const progress = Math.min(1, (now - startedAt) / duration); const eased = 1 - Math.pow(1 - progress, 3); state.weights = Object.fromEntries(Object.keys(LIBRARIES).map(id => [id, Math.round((start[id] + (target[id] - start[id]) * eased) / 5) * 5])); syncWeightControls(); if (progress < 1) state.weightAnimation = requestAnimationFrame(step); else { state.weightAnimation = null; state.weights = { ...target }; state.weightPreset = name; saveWeights(); syncWeightControls(); refreshQueue(); } }; state.weightAnimation = requestAnimationFrame(step); }
@@ -808,20 +553,13 @@ function scheduleDeferred(task, delay = 1000) {
 }
 async function loadLibrary(id) {
   if (id === "private") { state.data.private = state.privateWords; updateLibraryCounts(); return true; }
-  const files = CORE_LIBRARY_FILES[id] ? [CORE_LIBRARY_FILES[id], LIBRARIES[id]?.file] : [LIBRARIES[id]?.file];
-  for (const file of files) {
-    if (!file) continue;
-    try {
-      const response = await fetchWithTimeout(file);
-      if (!response.ok) throw new Error(`${file}: ${response.status}`);
-      state.data[id] = mergeLibraryEntries(await response.json());
-      updateLibraryCounts();
-      return true;
-    } catch (error) {
-      console.warn(`Library unavailable: ${file}`, error);
-    }
-  }
-  return false;
+  state.libraryStatuses[id] = "loading";
+  const entries = await loadBuiltInLibrary(id, fetchWithTimeout);
+  if (!entries) { state.libraryStatuses[id] = "failed"; return false; }
+  state.data[id] = entries;
+  state.libraryStatuses[id] = "loaded";
+  updateLibraryCounts();
+  return true;
 }
 function updateLibraryLoadStatus(supplementsLoaded = false) {
   const failed = state.failedLibraryIds;
@@ -923,50 +661,13 @@ async function loadPhonetics() {
     } catch { /* Missing optional phonetic files do not block startup. */ }
   }));
 }
-function weightedSample(items, count) {
-  const groups = new Map();
-  items.forEach(item => { if (!groups.has(item.source)) groups.set(item.source, []); groups.get(item.source).push(item); });
-  const result = [];
-  while (result.length < count && groups.size) {
-    const available = [...groups.entries()].filter(([, group]) => group.length);
-    const weighted = available.map(([source, group]) => ({ source, group, weight: Number(state.weights[source]) || 0 }));
-    const totalWeight = weighted.reduce((sum, item) => sum + item.weight, 0);
-    const target = Math.random() * (totalWeight || weighted.length);
-    let cursor = 0;
-    let selected = weighted[weighted.length - 1];
-    for (const item of weighted) { cursor += totalWeight ? item.weight : 1; if (target < cursor) { selected = item; break; } }
-    const index = Math.floor(Math.random() * selected.group.length);
-    result.push(selected.group.splice(index, 1)[0]);
-    if (!selected.group.length) groups.delete(selected.source);
-  }
-  return result;
-}
 function spellingCandidates() {
-  if (state.spellingScope !== "learned") {
-    state.spellingRangeValid = true;
-    const learnedKeys = new Set(state.events.map(event => event.source + ":" + event.word));
-    return allSelectedWords().filter(word => {
-      const progress = progressFor(word);
-      return !(progress.seen > 0 || Boolean(progress.last) || learnedKeys.has(word.source + ":" + word.word));
-    });
-  }
-  const range = spellingDateRange();
-  state.spellingRangeValid = Boolean(range);
-  if (!range) return [];
-  const learnedInRange = new Set();
-  const hasEventHistory = new Set();
-  state.events.forEach(event => {
-    const key = event.source + ":" + event.word;
-    hasEventHistory.add(key);
-    if (event.timestamp >= range.start && event.timestamp <= range.end) learnedInRange.add(key);
-  });
-  return allVocabularyWords().filter(word => {
-    const key = word.source + ":" + word.word;
-    if (learnedInRange.has(key)) return true;
-    if (hasEventHistory.has(key)) return false;
-    const last = progressFor(word).last;
-    return Boolean(last && last >= range.startDate && last <= range.endDate);
-  });
+  const learned = state.spellingScope === "learned";
+  if (learned) setDefaultSpellingDateRange();
+  const range = learned ? spellingDateRange() : null;
+  const result = findSpellingCandidates(learned ? (range ? allVocabularyWords() : []) : allSelectedWords(), state.events, progressFor, state.spellingScope, range);
+  state.spellingRangeValid = result.valid;
+  return result.words;
 }
 function refreshSpellingQueue() {
   const candidates = spellingCandidates();
@@ -1022,13 +723,6 @@ function renderCardSection(id, label, content) {
   const section = document.getElementById(id);
   section.innerHTML = content ? `<summary>${label}</summary>${content}` : "";
   section.open = false;
-}
-function missingSpellingPositions(word) {
-  const characters = [...word.word];
-  const letterPositions = characters.flatMap((character, index) => /[a-z]/i.test(character) ? [index] : []);
-  const maximumMissing = Math.max(1, Math.ceil(letterPositions.length * 0.4));
-  const missingCount = letterPositions.length ? Math.min(letterPositions.length, Math.floor(Math.random() * maximumMissing) + 1) : 0;
-  return shuffle(letterPositions).slice(0, missingCount).sort((a, b) => a - b);
 }
 function spellingAttemptFor(word) {
   if (!word) return null;
@@ -1134,7 +828,6 @@ function renderCard() {
   scheduleCardFit();
 }
 function phoneticFor(word) { const phonetic = word.phonetics && (word.phonetics.us || word.phonetics.uk) ? word.phonetics : state.phonetics[word.source]?.[word.word]; const values = value => (Array.isArray(value) ? value : String(value || "").split(/[;；]/)).map(item => item.trim()).filter(Boolean); const us = values(phonetic?.us); const uk = values(phonetic?.uk); if (!us.length && !uk.length) return "音标暂无"; return [us.length && `US ${us.map(value => `/${value}/`).join(" ")}`, uk.length && `UK ${uk.map(value => `/${value}/`).join(" ")}`].filter(Boolean).join(" · "); }
-function normalizedSpelling(value) { return String(value || "").normalize("NFKC").trim().toLocaleLowerCase("en-US"); }
 function checkSpelling(event) {
   event.preventDefault();
   const word = currentWord();
@@ -1149,12 +842,7 @@ function checkSpelling(event) {
     setText("spelling-feedback", "请先输入拼写");
     return;
   }
-  let correct = entered === normalizedSpelling(word.word);
-  if (!correct && state.spellingKind === "partial") {
-    const compactInput = entered.replace(/\s+/g, "");
-    const missing = [...word.word].filter((character, index) => attempt.missing.includes(index)).join("");
-    correct = compactInput === normalizedSpelling(missing);
-  }
+  const correct = isSpellingCorrect(word, entered, state.spellingKind, attempt.missing);
   if (correct) {
     attempt.locked = true;
     attempt.result = "correct";
@@ -1347,55 +1035,6 @@ function savePrivateWord(event) {
     resetPrivateWordForm();
     setText("private-word-status", `已保存“${word.word}”。`);
   } catch (error) { setText("private-word-status", error.message || "保存失败，请检查本机存储空间。"); }
-}
-function parseDelimitedRows(content, delimiter) {
-  const text = String(content || "").replace(/^\uFEFF/, "");
-  const rows = [];
-  let row = []; let field = ""; let quoted = false;
-  for (let index = 0; index < text.length; index += 1) {
-    const character = text[index];
-    if (quoted) {
-      if (character === "\"" && text[index + 1] === "\"") { field += "\""; index += 1; }
-      else if (character === "\"") quoted = false;
-      else field += character;
-    } else if (character === "\"" && !field) quoted = true;
-    else if (character === delimiter) { row.push(field); field = ""; }
-    else if (character === "\n" || character === "\r") {
-      if (character === "\r" && text[index + 1] === "\n") index += 1;
-      row.push(field); field = "";
-      if (row.some(value => value.trim())) rows.push(row);
-      row = [];
-    } else field += character;
-  }
-  if (quoted) throw new Error("表格文件中的引号没有成对闭合。");
-  row.push(field);
-  if (row.some(value => value.trim())) rows.push(row);
-  return rows;
-}
-function privateColumnKey(value) { return String(value || "").normalize("NFKC").toLocaleLowerCase("zh-CN").replace(/[\s_\-()（）]/g, ""); }
-function parsePrivateTabular(text, delimiter) {
-  const rows = parseDelimitedRows(text, delimiter);
-  if (rows.length < 2) throw new Error("表格需要一行列名和至少一行词条。");
-  const aliases = {
-    word: ["word", "headword", "单词", "英文", "英文单词", "词汇"], meaning: ["meaning", "meanings", "translation", "chinesemeaning", "释义", "中文释义", "中文"],
-    type: ["type", "pos", "partofspeech", "词性"], phoneticUs: ["phoneticus", "usphonetic", "ipaus", "美音", "美式音标"], phoneticUk: ["phoneticuk", "ukphonetic", "ipauk", "英音", "英式音标"],
-    phrases: ["phrase", "phrases", "短语"], sentences: ["sentence", "sentences", "例句"]
-  };
-  const headers = rows[0].map(privateColumnKey);
-  const columns = Object.fromEntries(Object.entries(aliases).map(([field, names]) => [field, headers.findIndex(header => names.some(name => header === privateColumnKey(name)))]));
-  if (columns.word < 0 || columns.meaning < 0) throw new Error("找不到必需列。请至少提供“单词”和“中文释义”列。");
-  const valueAt = (row, index) => index < 0 ? "" : String(row[index] || "").trim();
-  return rows.slice(1).map((row, index) => ({ rowNumber: index + 2, value: {
-    word: valueAt(row, columns.word), meaning: valueAt(row, columns.meaning), type: valueAt(row, columns.type),
-    phonetics: { us: valueAt(row, columns.phoneticUs), uk: valueAt(row, columns.phoneticUk) },
-    phrases: valueAt(row, columns.phrases), sentences: valueAt(row, columns.sentences)
-  } }));
-}
-function parsePrivateJson(text) {
-  const payload = JSON.parse(String(text || "").replace(/^\uFEFF/, ""));
-  const words = Array.isArray(payload) ? payload : Array.isArray(payload?.words) ? payload.words : Array.isArray(payload?.entries) ? payload.entries : null;
-  if (!words) throw new Error("JSON 顶层需为词条数组，或包含 words / entries 数组。");
-  return words.map((value, index) => ({ rowNumber: index + 1, value }));
 }
 function renderPrivateImportPreview() {
   const preview = document.getElementById("private-import-preview");
@@ -1640,6 +1279,7 @@ document.getElementById("export-refresh").addEventListener("click", () => { sync
 function clearLearningData() { if (!confirm("确定清空本机学习记录吗？此操作不可撤销，建议先导出学习数据。")) return; clearLookupContext(); state.progress = {}; state.events = []; state.quizMistakes = {}; state.parentBackupIds = []; saveProgress(); saveEvents(); saveQuizMistakes(); saveParentBackupIds(); refreshQueue(); updateStats(); renderQuizMistakes(); renderExportPreview(); setDataBackupStatus("学习记录已清空"); }
 document.getElementById("clear-learning-data").addEventListener("click", clearLearningData);
 document.addEventListener("keydown", event => {
+  if (restoreBlocked) { event.preventDefault(); return; }
   if (state.mode === "spelling") {
     const target = event.target;
     const inSpellingCard = target instanceof Element && target.closest("#spelling-card-content");
@@ -1686,29 +1326,6 @@ document.addEventListener("keydown", event => {
   if (state.revealed && state.mode !== "quiz" && ["1", "2", "3"].includes(event.key)) { markProgress(currentWord(), ({ "1": "hard", "2": "mid", "3": "easy" })[event.key]); next(); schedulePostRatingRefresh(); }
 });
 window.addEventListener("resize", scheduleCardFit);
-function matchedSearchEntries(query, limit) {
-  const entries = [];
-  let total = 0;
-  const precedes = (a, b) => a.score > b.score || (a.score === b.score && a.index < b.index);
-  state.searchIndex.forEach((entry, index) => {
-    const score = searchScore(entry.fields, query, state.searchExact, state.searchLogic);
-    if (!score) return;
-    total += 1;
-    const candidate = { ...entry, index, score };
-    let low = 0;
-    let high = entries.length;
-    while (low < high) {
-      const middle = (low + high) >> 1;
-      if (precedes(candidate, entries[middle])) high = middle;
-      else low = middle + 1;
-    }
-    if (low < limit) {
-      entries.splice(low, 0, candidate);
-      if (entries.length > limit) entries.pop();
-    }
-  });
-  return { entries, total };
-}
 function syncSearchPagination(totalPages) { const visible = totalPages > 1; show("search-pagination", visible); setText("search-page-info", totalPages ? `第 ${state.searchPage} / ${totalPages} 页` : ""); const previous = document.getElementById("search-prev"); const nextButton = document.getElementById("search-next"); if (previous) previous.disabled = !visible || state.searchPage <= 1; if (nextButton) nextButton.disabled = !visible || state.searchPage >= totalPages; }
 function setSearchPage(page) { window.clearTimeout(searchRenderTimer); state.searchPage = Math.max(1, Math.round(Number(page) || 1)); renderResults(); }
 function renderResults() {
@@ -1722,7 +1339,7 @@ function renderResults() {
     return;
   }
   const pageStart = (state.searchPage - 1) * SEARCH_PAGE_SIZE;
-  let { entries: hits, total } = matchedSearchEntries(query, pageStart + SEARCH_PAGE_SIZE);
+  let { entries: hits, total } = matchedSearchEntries(state.searchIndex, query, pageStart + SEARCH_PAGE_SIZE, state.searchExact, state.searchLogic);
   const totalPages = Math.ceil(total / SEARCH_PAGE_SIZE);
   state.searchPage = totalPages ? Math.min(state.searchPage, totalPages) : 1;
   if (pageStart >= total && state.searchPage !== 1) return renderResults();
