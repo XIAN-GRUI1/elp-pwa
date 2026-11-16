@@ -306,3 +306,39 @@ body[data-theme="night"] .definition.definition-flash.direction-zh-en { animatio
 @media (max-width: 780px) { .spelling-controls { grid-template-columns: 1fr; gap: 9px; }.spelling-meaning { margin-top: 24px; font-size: 20px; }.spelling-pattern { gap: 4px; margin-top: 18px; }.spelling-letter, .spelling-slot-input { width: 23px; height: 34px; font-size: 20px; }.spelling-entry { margin-top: 15px; }.spelling-actions .button { flex: 1 1 120px; } }
 @media (max-width: 780px) { .direction-switch .mode-button { font-size: 11px; } }
 @media (max-width: 780px) { .private-library-dialog-inner { padding: 14px; }.private-single-view { grid-template-columns: 1fr; gap: 22px; }.private-word-list-section { padding: 18px 0 0; border-left: 0; border-top: 1px solid var(--line); }.private-word-list { max-height: 300px; }.private-template-actions { display: grid; width: 100%; grid-template-columns: 1fr 1fr; }.private-template-actions .button { padding-left: 7px; padding-right: 7px; } }
+
+/* Linking uses the existing study card and dialog styles on both screen sizes. */
+.star-card-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.star-card-actions [role="status"] { color: var(--muted); font-size: 12px; }
+.star-link-dialog { width: min(620px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--line); border-radius: 18px; color: var(--ink); background: var(--panel); }
+.star-link-dialog::backdrop { background: rgb(18 32 35 / 45%); }
+.star-link-inner { padding: 22px; overflow-wrap: anywhere; }
+.star-field { display: grid; gap: 8px; margin: 16px 0; font-size: 13px; }
+.star-field[hidden], #star-custom-type-field[hidden] { display: none; }
+.star-field input, .star-field select { min-width: 0; width: 100%; padding: 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); color: var(--ink); font: inherit; }
+.star-help { font-size: 12px; line-height: 1.7; color: var(--muted); overflow-wrap: anywhere; }
+.star-target-results { display: grid; gap: 8px; }
+.star-target-row { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.star-target-row:has(input:checked) { border-color: var(--green); background: var(--green-pale); }
+.star-target-row input { margin-top: 4px; flex: 0 0 auto; }
+.star-target-row span { display: grid; gap: 5px; min-width: 0; }
+.star-target-row strong { font-size: 14px; }
+.star-target-row small { color: var(--muted); line-height: 1.6; }
+.star-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+.star-data-panel { margin: 14px 0; border-top: 1px solid var(--line); padding-top: 14px; }
+.star-data-panel summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.star-data-panel .button { margin: 4px 0; display: inline-flex; }
+@media (max-width: 480px) { .star-link-inner { padding: 16px; } .star-link-dialog { max-height: calc(100dvh - 20px); } }
+.star-link-inner [hidden], .star-data-panel input[hidden] { display: none; }
+
+.merge-star-preview { border-top:1px solid var(--line); margin-top:16px; padding-top:16px; }
+.merge-star-preview h3 { font-size:15px; margin:0 0 10px; }
+.merge-choice { display:grid; gap:8px; margin:14px 0; font-size:13px; }
+.merge-star-preview select { display:block; width:100%; min-width:0; padding:10px; border:1px solid var(--line); border-radius:8px; color:var(--ink); background:var(--panel); font:inherit; }
+.merge-choice small { color:var(--muted); font-size:11px; line-height:1.7; }
+.merge-conflict { padding:12px; margin:12px 0; border:1px solid #d7b78c; border-radius:10px; background:var(--gold-pale); overflow-wrap:anywhere; }
+.merge-conflict strong { font-size:12px; }
+.merge-conflict-detail { font-size:11px; white-space:pre-wrap; line-height:1.8; color:var(--muted); }
+.merge-conflict-error { font-size:12px; color:var(--red); line-height:1.7; }
+.merge-dialog { max-height:calc(100dvh - 24px); overflow:auto; }
+.merge-dialog button:disabled { opacity:.45; cursor:not-allowed; }

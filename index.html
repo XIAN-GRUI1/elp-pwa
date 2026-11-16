@@ -108,6 +108,7 @@
               <div><dt>旧汇总词条</dt><dd id="merge-preview-legacy">0</dd></div>
             </dl>
             <p id="merge-preview-warnings" class="merge-preview-warnings" aria-live="polite"></p>
+            <div id="merge-star-preview" class="merge-star-preview"></div>
             <p class="merge-preview-note">进度和错题统计会从合并事件重算；设置保留本设备当前值。确认后先下载当前数据备份。</p>
             <div class="datetime-dialog-actions"><button id="merge-cancel" class="button button-outline" type="button">取消</button><button id="merge-confirm" class="button button-primary" type="button">确认合并</button></div>
           </div>
@@ -178,6 +179,8 @@
         <section class="side-section data-backup-section">
           <div class="section-kicker">数据备份</div>
           <div class="data-backup-actions">
+
+
             <button id="export-learning-data" class="button button-outline" type="button">导出学习数据</button>
             <button id="import-learning-data" class="button button-outline" type="button">导入学习数据</button>
             <button id="merge-learning-data" class="button button-outline" type="button">合并学习数据</button>
@@ -185,7 +188,17 @@
             <input id="learning-data-file" class="is-hidden" type="file" accept="application/json,.json">
             <input id="merge-learning-data-file" class="is-hidden" type="file" accept="application/json,.json">
           </div>
-          <p id="data-backup-status">包含学习记录、历史词汇、自建词条和词库频率偏好。</p>
+        <details class="star-data-panel">
+          <summary>链接星图 · 数据</summary>
+          <a id="open-star-network" href="star-map.html" class="button button-outline">打开链接星图 ↗</a>
+          <a id="open-three-preview" href="three-preview.html" class="button button-outline">三维环境预览 ↗</a>
+          <p id="star-map-summary" role="status">星图正在准备</p>
+          <p class="star-help">统一学习备份已包含星图；也可单独导出或恢复星图。</p>
+          <button id="export-star-map" class="button button-outline" type="button">导出星图备份</button>
+          <label class="button button-outline" for="star-map-file">恢复星图备份</label><input id="star-map-file" type="file" accept=".json,application/json" hidden>
+          <p id="star-backup-status" class="star-help" role="status"></p>
+        </details>
+          <p id="data-backup-status">统一备份包含学习记录、自建词、偏好及星图完整历史。</p>
         </section>
       </aside>
 
@@ -237,6 +250,7 @@
             </div>
           </div>
           <div id="study-card" class="study-card">
+            <div class="star-card-actions"><button id="create-star-link" class="button button-outline" type="button">建立链接</button><span id="star-card-status" role="status"></span></div>
             <div class="word-line"><span id="word-level" class="level-tag">CET6</span><span id="word-index" class="word-index">01</span></div>
             <div id="standard-card-content" class="standard-card-content">
               <div id="word" class="word">加载中</div>
@@ -335,6 +349,22 @@
       </main>
     </div>
   </div>
+
+  <dialog id="star-link-dialog" class="star-link-dialog" aria-labelledby="star-link-title">
+    <form id="star-link-form" class="star-link-inner">
+      <div class="datetime-dialog-heading"><strong id="star-link-title">建立单词链接</strong><button id="star-link-close" class="button button-quiet" type="button" aria-label="关闭建链窗口">×</button></div>
+      <p>当前词条：<strong id="star-link-source"></strong></p>
+      <label class="star-field"><span>目标单词的完整拼写</span><input id="star-target-query" type="text" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <p id="star-search-status" class="star-help" role="status"></p>
+      <div id="star-target-results" class="star-target-results" role="group" aria-label="选择具体目标词条"></div>
+      <button id="star-retry-libraries" class="button button-outline" type="button" hidden>重试缺失词库</button>
+      <button id="star-create-private" class="button button-outline" type="button" hidden>添加到自建词库并继续</button>
+      <label class="star-field"><span>链接类型</span><select id="star-link-type"></select></label>
+      <label id="star-custom-type-field" class="star-field" hidden><span>自定义链接类型名称</span><input id="star-custom-type" type="text" maxlength="100" autocomplete="off"></label>
+      <p id="star-link-status" class="star-help" role="status" aria-live="polite"></p>
+      <div class="star-dialog-actions"><button id="star-link-cancel" class="button button-outline" type="button">取消</button><button id="star-link-save" class="button button-primary" type="submit">保存链接</button></div>
+    </form>
+  </dialog>
   <script type="module" src="app.js"></script>
   <script src="pwa.js"></script>
 </body>

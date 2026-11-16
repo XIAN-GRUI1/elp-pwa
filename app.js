@@ -1,6 +1,11 @@
+import { createBackupMergeUI } from "./backup-merge-ui.mjs";
+import { recoverUnifiedRestore, writeUnifiedRestore } from "./unified-restore.mjs";
+import { refreshStarMapMembers, renamePrivateStarEntry, previewPrivateStarRename, starWordKey } from "./star-map.mjs";
+import { openStarMapStore } from "./star-map-store.mjs";
+import { createStarLinkUI } from "./star-link-ui.mjs";
 import { captureLookupSession, restoreLookupSession } from "./learning-session.mjs";
 import { spellingCandidates as findSpellingCandidates, missingSpellingPositions, normalizedSpelling, isSpellingCorrect } from "./spelling.mjs";
-import { BACKUP_VERSION, buildBackupPayload as createBackupPayload, normalizeBackupData } from "./backup-format.mjs";
+import { buildBackupPayload as createBackupPayload, normalizeBackupData } from "./backup-format.mjs";
 import { buildMergePlan as createMergePlan } from "./backup-merge.mjs";
 import { shuffle, weightedSample as sampleWeighted, queueDirectionList as makeQueueDirectionList, preserveQueueDirections as keepQueueDirections } from "./learning-queue.mjs";
 import { LOOP_REVIEW_MODE, normalizeEventList, progressStorageKey, normalizeProgressMap } from "./learning-records.mjs";
@@ -24,11 +29,27 @@ const WEIGHTS_KEY = "elp-library-weights-v1";
 const CUSTOM_WEIGHTS_KEY = "elp-library-custom-weights-v1";
 const PRIVATE_WORDS_KEY = "elp-private-words-v1";
 const RESTORE_JOURNAL_KEY = "elp-restore-journal-v1";
+const STAR_PRIVATE_JOURNAL_KEY = "elp-star-private-journal-v1";
+let backupOperationBusy = false;
+function beginBackupOperation() {
+  if (backupOperationBusy) throw new Error("正在写入备份，请稍候。");
+  backupOperationBusy = true; document.body.inert = true;
+  const quizPaused = !!state.quizAdvanceTimer;
+  if (quizPaused) { clearTimeout(state.quizAdvanceTimer); state.quizAdvanceTimer = null; }
+  return quizPaused;
+}
+function endBackupOperation(quizPaused) {
+  backupOperationBusy = false; if (!restoreBlocked) document.body.inert = false;
+  if (!restoreBlocked && quizPaused && state.quizAnswered) state.quizAdvanceTimer = setTimeout(() => { state.quizAdvanceTimer = null; next(); }, 900);
+}
+let starStore = null, starUi = null, pausedStarQuiz = false;
+function withDataWriteLock(action) { return navigator.locks?.request ? navigator.locks.request("elp-data-write", action) : Promise.resolve().then(action); }
 let restoreBlocked = false;
 function recoverInterruptedRestore() {
   const saved = localStorage.getItem(RESTORE_JOURNAL_KEY);
   if (!saved) return;
   const entries = JSON.parse(saved);
+  if (!Array.isArray(entries) && entries?.version === 2) return;
   const allowedKeys = [STORAGE_KEY, EVENTS_KEY, QUIZ_MISTAKES_KEY, LINEAGE_KEY, PRIVATE_WORDS_KEY, TARGET_KEY, DIRECTION_KEY, DIRECTION_RATIO_KEY, THEME_KEY, WEIGHTS_KEY, CUSTOM_WEIGHTS_KEY];
   if (!Array.isArray(entries) || entries.some(entry => !Array.isArray(entry) || entry.length !== 2 || !allowedKeys.includes(entry[0]) || (entry[1] !== null && typeof entry[1] !== "string"))) throw new Error("本地恢复记录已损坏，请保留独立备份并停止操作。");
   for (const [key, value] of entries) {
@@ -38,7 +59,8 @@ function recoverInterruptedRestore() {
   localStorage.removeItem(RESTORE_JOURNAL_KEY);
 }
 function writeRestorableEntries(entries) {
-  if (restoreBlocked) throw new Error("数据恢复未完成，请重新打开页面。");
+  if (localStorage.getItem(STAR_PRIVATE_JOURNAL_KEY)) throw new Error("自建词与星图的上次保存尚未恢复，请重新打开页面。");
+  if (restoreBlocked || localStorage.getItem(RESTORE_JOURNAL_KEY)) throw new Error("数据恢复未完成，请重新打开页面。");
   const original = entries.map(([key]) => [key, localStorage.getItem(key)]);
   localStorage.setItem(RESTORE_JOURNAL_KEY, JSON.stringify(original));
   try {
@@ -56,7 +78,13 @@ function writeRestorableEntries(entries) {
     throw new Error(`写入失败，原数据已恢复：${error.message}`);
   }
 }
-try { recoverInterruptedRestore(); }
+try { await withDataWriteLock(async () => {
+  recoverInterruptedRestore();
+  if (localStorage.getItem(RESTORE_JOURNAL_KEY)) {
+    const recoveryStore = await openStarMapStore();
+    try { await recoverUnifiedRestore(recoveryStore); } finally { recoveryStore.close(); }
+  }
+}); }
 catch (error) {
   alert("上次数据恢复未完成，请勿继续操作；释放存储空间后重新打开页面以重试恢复。");
   throw error;
@@ -75,9 +103,13 @@ state.spellingRangeValid = true;
 state.spellingEndAuto = true;
 state.spellingAttempt = null;
 state.privateWords = loadPrivateWords();
+state.privateStorageRaw = localStorage.getItem(PRIVATE_WORDS_KEY);
+state.starRecord = null;
+state.starError = "星图正在准备，请稍后重试。";
 state.data.private = state.privateWords;
 state.builtInLibrariesReady = false;
 state.builtInSupplementIndexReady = false;
+state.starSupplementStatuses = Object.fromEntries(Object.keys(DICT_FILES).map(id => [id, "pending"]));
 state.supplementLoadPromise = null;
 state.builtInWordSet = new Set();
 state.pendingPrivateImport = null;
@@ -114,27 +146,67 @@ function saveWeights() { localStorage.setItem(WEIGHTS_KEY, JSON.stringify(state.
 function saveCustomWeights() { localStorage.setItem(CUSTOM_WEIGHTS_KEY, JSON.stringify(state.customWeights)); }
 function setDataBackupStatus(text, good = true) { const element = document.getElementById("data-backup-status"); if (element) { element.textContent = text; element.style.color = good ? "var(--muted)" : "var(--red)"; } }
 function loadPrivateWords() { return normalizePrivateWordList(readJsonStorage(PRIVATE_WORDS_KEY) || []); }
-function savePrivateWords(words) { localStorage.setItem(PRIVATE_WORDS_KEY, JSON.stringify(words)); }
-function buildBackupPayload() { return createBackupPayload(state, makeId); }
+const backupStorageKeys = [STORAGE_KEY, EVENTS_KEY, QUIZ_MISTAKES_KEY, LINEAGE_KEY, PRIVATE_WORDS_KEY, TARGET_KEY, DIRECTION_KEY, DIRECTION_RATIO_KEY, THEME_KEY, WEIGHTS_KEY, CUSTOM_WEIGHTS_KEY];
+function backupStorageSnapshot() { return backupStorageKeys.map(key => [key, localStorage.getItem(key)]); }
+function assertBackupSnapshot(snapshot) { if (snapshot && snapshot.some(([key, value]) => localStorage.getItem(key) !== value)) throw new Error("本机数据已在预览期间变化，请重新选择文件生成预览。"); }
+async function buildBackupPayload(checkpoint = true) {
+  return withDataWriteLock(async () => {
+    requireStarStore();
+    if (localStorage.getItem(RESTORE_JOURNAL_KEY) || localStorage.getItem(STAR_PRIVATE_JOURNAL_KEY)) throw new Error("上次数据恢复尚未完成，请重新打开页面。");
+    if (localStorage.getItem(PRIVATE_WORDS_KEY) !== state.privateStorageRaw) throw new Error("自建词库已在其他页面变化，请重新打开页面后备份。");
+    if (JSON.stringify(loadProgress()) !== JSON.stringify(state.progress) || JSON.stringify(loadEvents()) !== JSON.stringify(state.events)) throw new Error("学习记录已在其他页面变化，请重新打开页面后备份或合并。");
+    if (checkpoint) {
+      const current = await starStore.read(), backup = await starStore.backup();
+      let revision = backup.history.find(item => item.id === current.headRevisionId);
+      while (revision && revision.details?.privateWordsAfter === undefined && revision.parents.length) revision = backup.history.find(item => item.id === revision.parents[0]);
+      if (JSON.stringify(revision?.details?.privateWordsAfter) !== JSON.stringify(state.privateWords)) {
+        state.starRecord = await starStore.commit(current.headRevisionId, graph => graph, { details: { kind: "private-checkpoint", privateWordsAfter: structuredClone(state.privateWords) } });
+        starUi?.summary(state.starRecord);
+      }
+    }
+    return createBackupPayload(state, makeId, await starStore.backup());
+  });
+}
+async function writeBackupEntries(entries, starMap, expectedHead, privateWords) {
+  if (!starMap) return writeRestorableEntries(entries);
+  try {
+    state.starRecord = await writeUnifiedRestore(starStore, expectedHead, starMap, entries, { kind: "unified-restore", privateWordsAfter: structuredClone(privateWords) });
+    starUi?.summary(state.starRecord);
+  } catch (error) {
+    if (error.recoveryRequired) { restoreBlocked = true; document.body.inert = true; alert("统一恢复尚未完成，请勿继续操作；释放存储空间后重新打开页面恢复。"); }
+    throw error;
+  }
+}
 function buildMergePlan(payload) { return createMergePlan(state, payload); }
-function applyMergedRecords(plan) {
+async function applyMergedRecords(plan) {
   const parentBackupIds = [...new Set([...state.parentBackupIds, ...plan.parentBackupIds, ...(plan.backupId ? [plan.backupId] : [])])].slice(-8);
-  writeRestorableEntries([[STORAGE_KEY, JSON.stringify(plan.progress)], [EVENTS_KEY, JSON.stringify(plan.events)], [QUIZ_MISTAKES_KEY, JSON.stringify(plan.quizMistakes)], [LINEAGE_KEY, JSON.stringify(parentBackupIds)], [PRIVATE_WORDS_KEY, JSON.stringify(plan.privateWords)]]);
+  await withDataWriteLock(async () => {
+    assertBackupSnapshot(plan.localSnapshot);
+    if ((await starStore.read()).headRevisionId !== plan.expectedHead) throw new Error("星图已在预览期间变化，请重新生成预览。");
+    await writeBackupEntries([[STORAGE_KEY, JSON.stringify(plan.progress)], [EVENTS_KEY, JSON.stringify(plan.events)], [QUIZ_MISTAKES_KEY, JSON.stringify(plan.quizMistakes)], [LINEAGE_KEY, JSON.stringify(parentBackupIds)], [PRIVATE_WORDS_KEY, JSON.stringify(plan.privateWords)]], plan.starMap, plan.expectedHead, plan.privateWords);
+  });
+  state.privateStorageRaw = localStorage.getItem(PRIVATE_WORDS_KEY);
   clearLookupContext(); state.progress = plan.progress; state.events = plan.events; state.quizMistakes = plan.quizMistakes; state.privateWords = plan.privateWords; state.data.private = state.privateWords; state.parentBackupIds = parentBackupIds;
   rebuildSelectedWordIndex(); updateLibraryCounts(); renderPrivateWordList();
   state.queue = []; state.position = 0; state.loopReviewQueue = []; state.loopReviewPosition = 0; state.loopReviewReviewedCount = 0; state.loopReviewActive = false; state.revealed = false; state.quizAnswered = false; state.currentRated = false;
   refreshQueue(); updateStats(); renderQuizMistakes(); renderExportPreview();
 }
+let mergeBusy = false;
+const mergeGraphUI = createBackupMergeUI(document.getElementById("merge-star-preview"), ready => { document.getElementById("merge-confirm").disabled = !ready; });
 function openMergePreview(file) {
   if (!file) return;
   state.pendingMerge = null;
   if (file.size > 25 * 1024 * 1024) { setDataBackupStatus("备份文件超过 25 MB，未合并", false); return; }
-  file.text().then(text => {
-    const raw = JSON.parse(text); const payload = normalizeBackupData(raw); const plan = buildMergePlan(payload); state.pendingMerge = plan;
-    setText("merge-preview-summary", `本机独有 ${plan.currentOnly.toLocaleString()} 条，文件独有 ${plan.incomingOnly.toLocaleString()} 条，共同 ${plan.sharedEvents.toLocaleString()} 条；合并后 ${plan.events.length.toLocaleString()} 条学习记录、${plan.privateWords.length.toLocaleString()} 个自建词条。`);
+  file.text().then(async text => {
+    const raw = JSON.parse(text), payload = normalizeBackupData(raw);
+    const local = await buildBackupPayload(false);
+    const plan = { ...buildMergePlan(payload), localSnapshot: backupStorageSnapshot(), expectedHead: local.records.starMap.record.headRevisionId };
+    mergeGraphUI.prepare(local.records.starMap, payload.starMap, state.privateWords, payload.privateWords);
+    state.pendingMerge = plan;
+    setText("merge-preview-summary", `本机独有 ${plan.currentOnly.toLocaleString()} 条，文件独有 ${plan.incomingOnly.toLocaleString()} 条，共同 ${plan.sharedEvents.toLocaleString()} 条；合并后 ${plan.events.length.toLocaleString()} 条学习记录；星图与自建词以以下预览选择为准。`);
     setText("merge-preview-duplicates", plan.sharedEvents.toLocaleString()); setText("merge-preview-id-conflicts", plan.idConflicts.toLocaleString()); setText("merge-preview-time-conflicts", plan.tiedWords.toLocaleString()); setText("merge-preview-legacy", plan.legacyWords.toLocaleString());
     const warnings = [];
-    if (Number(raw.version) !== BACKUP_VERSION) warnings.push("导入文件不是当前 v2 格式；旧数据缺少事件身份信息，去重只能依据迁移生成的编号。");
+    if (Number(raw.version) < 3) warnings.push("旧备份没有星图字段，本机星图会保留；自建词不能据此自动推断删除。仅 v1 的旧事件需要迁移编号。");
     if (plan.idConflicts) warnings.push(`${plan.idConflicts} 条事件使用了相同编号但内容不同；合并会保留两份内容，并为导入冲突生成稳定编号。`);
     if (plan.tiedWords) warnings.push(`${plan.tiedWords} 个词存在同一时间的多条事件，无法还原真实先后；最终状态按设备编号和事件编号固定排序。`);
     if (plan.legacyWords) warnings.push(`${plan.legacyWords} 个词含有无法由事件完整解释的旧汇总；分支重叠部分按较大计数保留，不累加。`);
@@ -143,27 +215,50 @@ function openMergePreview(file) {
     document.getElementById("merge-dialog").showModal();
   }).catch(error => setDataBackupStatus(error.message || "无法读取备份文件", false));
 }
+document.getElementById("merge-dialog").addEventListener("cancel", event => { if (mergeBusy) event.preventDefault(); });
 document.getElementById("merge-dialog").addEventListener("close", () => { state.pendingMerge = null; });
-function confirmMerge() {
-  const plan = state.pendingMerge; if (!plan) return;
+async function confirmMerge() {
+  const plan = state.pendingMerge; if (!plan || mergeBusy) return;
+  const quizPaused = beginBackupOperation();
+  mergeBusy = true; document.getElementById("merge-dialog").inert = true;
   try {
-    const safetyBackup = buildBackupPayload(); downloadBackup(safetyBackup);
-    const completedPlan = { ...plan, parentBackupIds: [...new Set([...state.parentBackupIds, ...plan.parentBackupIds, safetyBackup.metadata.backupId, ...(plan.backupId ? [plan.backupId] : [])])] };
-    applyMergedRecords(completedPlan); setDataBackupStatus(`合并完成：${completedPlan.events.length.toLocaleString()} 条记录、${completedPlan.privateWords.length.toLocaleString()} 个自建词条`);
+    const resolution = mergeGraphUI.finish();
+    assertBackupSnapshot(plan.localSnapshot);
+    if ((await starStore.read()).headRevisionId !== plan.expectedHead) throw new Error("星图已在预览期间变化，请重新生成预览。");
+    const safetyBackup = await buildBackupPayload(false); downloadBackup(safetyBackup);
+    const completedPlan = { ...plan, ...resolution, parentBackupIds: [...new Set([...state.parentBackupIds, ...plan.parentBackupIds, safetyBackup.metadata.backupId, ...(plan.backupId ? [plan.backupId] : [])])] };
+    await applyMergedRecords(completedPlan); setDataBackupStatus(`合并完成：${completedPlan.events.length.toLocaleString()} 条记录、${completedPlan.privateWords.length.toLocaleString()} 个自建词条；星图已按预览处理`);
     state.pendingMerge = null; document.getElementById("merge-dialog").close();
   } catch (error) { setDataBackupStatus(error.message || "合并失败，当前记录未改变", false); }
+  finally { mergeBusy = false; document.getElementById("merge-dialog").inert = false; endBackupOperation(quizPaused); }
 }
-function exportLearningData() { const payloadObject = buildBackupPayload(); downloadBackup(payloadObject); state.parentBackupIds = [payloadObject.metadata.backupId]; saveParentBackupIds(); setDataBackupStatus(`已导出 ${Object.keys(state.progress).length} 个词条、${state.events.length} 条记录和 ${state.privateWords.length} 个自建词条`); }
-function downloadBackup(payloadObject = buildBackupPayload()) { const payload = JSON.stringify(payloadObject, null, 2); const blob = new Blob([payload], { type: "application/json;charset=utf-8" }); const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = `ELP-学习数据-${todayKey()}.json`; document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url); return payloadObject.metadata.backupId; }
+async function exportLearningData() {
+  if (backupOperationBusy) { setDataBackupStatus("正在恢复，请稍候再导出。", false); return; }
+  try { const payload = await buildBackupPayload(); downloadBackup(payload); state.parentBackupIds = [payload.metadata.backupId]; saveParentBackupIds(); setDataBackupStatus("已导出统一 v3 备份：学习记录、自建词、偏好和星图完整历史。"); }
+  catch (error) { setDataBackupStatus(error.message || "备份失败，未生成不完整文件。", false); }
+}
+
+function downloadBackup(payloadObject) { const payload = JSON.stringify(payloadObject, null, 2); const blob = new Blob([payload], { type: "application/json;charset=utf-8" }); const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = `ELP-学习数据-${todayKey()}.json`; document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url); return payloadObject.metadata.backupId; }
 async function importLearningData(file) {
   if (!file) return;
   if (file.size > 25 * 1024 * 1024) { setDataBackupStatus("备份文件超过 25 MB，未导入", false); return; }
+  if (backupOperationBusy) { setDataBackupStatus("正在写入备份，请稍候。", false); return; }
+  let operationStarted = false, quizPaused = false;
   try {
     const payload = normalizeBackupData(JSON.parse(await file.text()));
-    if (!confirm("导入会覆盖当前学习记录、历史记录和偏好设置，确定继续吗？")) return;
+    const previewHead = (await starStore.read()).headRevisionId, snapshot = backupStorageSnapshot();
+    const graphSummary = payload.starMap ? `星图会被完整覆盖为文件中的 ${payload.starMap.record.graph.groups.length} 个词群、${payload.starMap.record.graph.links.length} 条链接（空图也会覆盖）。` : "旧备份没有星图，本机星图保留。";
+    if (!confirm(`导入会覆盖当前学习记录、自建词及偏好。${graphSummary} 确认前请保留备份；将先下载当前统一安全备份。确定继续吗？`)) return;
+    quizPaused = beginBackupOperation(); operationStarted = true;
+    downloadBackup(await buildBackupPayload(false));
     const entries = [[STORAGE_KEY, JSON.stringify(payload.progress)], [EVENTS_KEY, JSON.stringify(payload.events)], [QUIZ_MISTAKES_KEY, JSON.stringify(payload.quizMistakes)], [LINEAGE_KEY, JSON.stringify(payload.parentBackupIds)], [TARGET_KEY, String(payload.dailyTarget)], [DIRECTION_KEY, payload.direction], [DIRECTION_RATIO_KEY, String(payload.directionRatio)], [THEME_KEY, payload.theme], [WEIGHTS_KEY, JSON.stringify(payload.weights)], [CUSTOM_WEIGHTS_KEY, JSON.stringify(payload.customWeights)]];
     if (payload.privateWords) entries.unshift([PRIVATE_WORDS_KEY, JSON.stringify(payload.privateWords)]);
-    writeRestorableEntries(entries);
+    await withDataWriteLock(async () => {
+      assertBackupSnapshot(snapshot);
+      if ((await starStore.read()).headRevisionId !== previewHead) throw new Error("星图已在确认期间变化，未导入。请重新选择文件。");
+      await writeBackupEntries(entries, payload.starMap, previewHead, payload.privateWords || state.privateWords);
+    });
+    state.privateStorageRaw = localStorage.getItem(PRIVATE_WORDS_KEY);
     clearLookupContext(); state.progress = payload.progress; state.events = payload.events; state.quizMistakes = payload.quizMistakes; if (payload.privateWords) { state.privateWords = payload.privateWords; state.data.private = state.privateWords; } state.selected = payload.selected; state.mode = payload.mode; state.direction = payload.direction; state.directionRatio = payload.directionRatio; state.theme = payload.theme; state.dailyTarget = payload.dailyTarget; state.weights = payload.weights; state.customWeights = payload.customWeights; state.weightPreset = payload.weightPreset; state.parentBackupIds = payload.parentBackupIds;
     document.querySelectorAll("[data-library]").forEach(input => { input.checked = state.selected.includes(input.dataset.library); });
     document.querySelectorAll("[data-mode]").forEach(button => button.classList.toggle("active", button.dataset.mode === state.mode));
@@ -171,6 +266,7 @@ async function importLearningData(file) {
     state.queue = []; state.position = 0; state.loopReviewQueue = []; state.loopReviewPosition = 0; state.loopReviewReviewedCount = 0; state.loopReviewActive = false; state.revealed = false; state.quizAnswered = false; state.currentRated = false; state.exportPage = 1; state.exportQuery = ""; document.getElementById("export-search").value = "";
     rebuildSelectedWordIndex(); updateLibraryCounts(); renderPrivateWordList(); applyDailyTarget(state.dailyTarget, false); syncDirectionButtons(); syncTheme(); syncWeightControls(); setDefaultLoopReviewRange(); if (state.mode === LOOP_REVIEW_MODE) applyLoopReviewRange(); else refreshQueue(); updateStats(); renderResults(); renderQuizMistakes(); renderExportPreview(); setDataBackupStatus(`已导入 ${Object.keys(state.progress).length} 个词条、${state.events.length} 条记录和 ${state.privateWords.length} 个自建词`);
   } catch (error) { setDataBackupStatus(error.message || "导入失败，请选择 ELP 导出的 JSON 文件", false); }
+  finally { if (operationStarted) endBackupOperation(quizPaused); }
 }
 function librarySearchIndexFor(id) {
   const entries = state.data[id] || [];
@@ -498,11 +594,16 @@ function initialiseLoadedData() {
 }
 async function loadSupplementData() {
   const dictionaryResults = await Promise.all(Object.entries(DICT_FILES).filter(([id]) => state.data[id]).map(async ([id, file]) => {
+    state.starSupplementStatuses[id] = "loading";
     try {
       const response = await fetchWithTimeout(file);
-      if (!response.ok) return null;
-      return { id, entries: await response.json() };
+      if (!response.ok) { state.starSupplementStatuses[id] = "failed"; return null; }
+      const entries = await response.json();
+      if (!Array.isArray(entries)) throw new Error("补充词条格式无效");
+      state.starSupplementStatuses[id] = "loaded";
+      return { id, entries };
     } catch (error) {
+      state.starSupplementStatuses[id] = "failed";
       console.warn(`Optional dictionary supplement unavailable: ${file}`, error);
       return null;
     }
@@ -511,6 +612,7 @@ async function loadSupplementData() {
     state.data[id] = mergeLibraryEntries([...(state.data[id] || []), ...entries]);
   });
   state.builtInSupplementIndexReady = true;
+  starUi?.refresh();
   rebuildLoadedWordIndex();
   updateLibraryCounts();
   updateLibraryLoadStatus(true);
@@ -524,6 +626,7 @@ async function loadSupplementData() {
   rebuildLoadedWordIndex();
   updateLibraryLoadStatus(true);
   updateStats(); renderResults(); renderQuizMistakes(); renderExportPreview(); renderCard();
+  await syncStarMembers();
 }
 function rebuildLoadedWordIndex() {
   const currentKeys = state.queue.map(word => `${word.source}:${word.word}`);
@@ -566,9 +669,10 @@ async function loadLibrary(id) {
   if (id === "private") { state.data.private = state.privateWords; updateLibraryCounts(); return true; }
   state.libraryStatuses[id] = "loading";
   const entries = await loadBuiltInLibrary(id, fetchWithTimeout);
-  if (!entries) { state.libraryStatuses[id] = "failed"; return false; }
+  if (!entries) { state.libraryStatuses[id] = "failed"; starUi?.refresh(); return false; }
   state.data[id] = entries;
   state.libraryStatuses[id] = "loaded";
+  starUi?.refresh();
   updateLibraryCounts();
   return true;
 }
@@ -617,6 +721,8 @@ async function loadData() {
     updateStats(); renderResults(); renderQuizMistakes(); renderExportPreview();
     updateLibraryLoadStatus(false);
   });
+  primaryLoadPromise.then(() => syncStarMembers());
+  state.baseLibraryLoadPromise = primaryLoadPromise;
   state.supplementLoadPromise = primaryLoadPromise.then(() => scheduleDeferred(loadSupplementData, 300)).catch(error => {
     console.warn("Optional dictionary data unavailable", error);
     state.builtInSupplementIndexReady = true;
@@ -695,7 +801,7 @@ function refreshSpellingQueue() {
   renderCard();
 }
 function refreshQueue() {
-  if (state.lookupContext) return;
+  if (state.lookupContext || starUi?.isActive()) return;
   if (state.mode === LOOP_REVIEW_MODE) { restoreLoopReviewSession(); return; }
   if (state.mode === "spelling") { refreshSpellingQueue(); return; }
   const words = allSelectedWords(); const due = words.filter(w => progressFor(w).due && progressFor(w).due <= Date.now());
@@ -964,20 +1070,63 @@ function privateWordValidation(value) {
 function privateBuiltinDuplicate(word) {
   return state.builtInWordSet.has(privateWordKey(word));
 }
-function commitPrivateWordList(words) {
+async function commitPrivateWordList(words, { renameFrom = "", replacement = null } = {}) {
   const normalized = normalizePrivateWordList(words);
-  savePrivateWords(normalized);
-  state.privateWords = normalized;
-  state.data.private = normalized;
-  rebuildSelectedWordIndex();
-  updateLibraryCounts();
-  if (state.selected.includes("private")) refreshQueue();
-  updateStats();
-  renderResults();
-  renderQuizMistakes();
-  renderExportPreview();
-  renderPrivateWordList();
-  syncWeightControls();
+  if (state.privateSaving) throw new Error("正在保存自建词，请稍候。");
+  state.privateSaving = true; document.getElementById("private-library-dialog").inert = true;
+  try {
+    await withDataWriteLock(async () => {
+      requireStarStore();
+      if (localStorage.getItem(PRIVATE_WORDS_KEY) !== state.privateStorageRaw) throw new Error("自建词库已在其他页面更新，请重新打开页面后重试。");
+      const current = await starStore.read();
+      let graph = current.graph, details = { kind: "private-words" };
+      if (renameFrom && replacement) {
+        const preview = previewPrivateStarRename(graph, renameFrom, replacement);
+        if (preview.conflicts.length) renamePrivateStarEntry(graph, renameFrom, replacement);
+        if (starWordKey(renameFrom) !== starWordKey(replacement.word) && preview.affectedLinkIds.length
+          && !confirm(`将“${renameFrom}”改为“${replacement.word}”，并迁移其 ${preview.affectedLinkIds.length} 条链接。旧词群如变为孤立群会保留。确定保存吗？`)) throw new Error("已取消修改，词条与原链接均保留。");
+        graph = preview.nextGraph;
+        details = { kind: "private-rename", fromEntryId: preview.fromEntryId, toEntryId: preview.toEntryId, affectedLinkIds: preview.affectedLinkIds, oldWord: renameFrom, newWord: replacement.word };
+      }
+      graph = refreshStarMapMembers(graph, { ...state.data, private: normalized }, state.libraryStatuses);
+      const before = state.privateStorageRaw, after = JSON.stringify(normalized);
+      let journalPrepared = false;
+      try {
+        const next = await starStore.commit(current.headRevisionId, () => graph, {
+          details: { ...details, privateWordsAfter: structuredClone(normalized) },
+          prepare(revisionId) {
+            if (localStorage.getItem(PRIVATE_WORDS_KEY) !== before || localStorage.getItem(STAR_PRIVATE_JOURNAL_KEY)) throw new Error("自建词保存状态已改变，请重新打开页面。");
+            localStorage.setItem(STAR_PRIVATE_JOURNAL_KEY, JSON.stringify({ version: 1, revisionId, before, after }));
+            journalPrepared = true;
+            localStorage.setItem(PRIVATE_WORDS_KEY, after);
+          },
+          rollback() { if (journalPrepared) recoverStarPrivateEdit(false); }
+        });
+        recoverStarPrivateEdit(true);
+        state.starRecord = next; state.privateStorageRaw = after; starUi?.summary(next);
+      } catch (error) {
+        if (localStorage.getItem(STAR_PRIVATE_JOURNAL_KEY)) {
+          restoreBlocked = true; document.body.inert = true;
+          alert("自建词与星图保存的恢复尚未完成，请释放存储空间后重新打开页面；恢复完成前请勿继续操作。");
+        }
+        throw error;
+      }
+    });
+    state.privateWords = normalized;
+    state.data.private = normalized;
+    rebuildSelectedWordIndex();
+    updateLibraryCounts();
+    if (state.selected.includes("private")) refreshQueue();
+    updateStats();
+    renderResults();
+    renderQuizMistakes();
+    renderExportPreview();
+    renderPrivateWordList();
+    syncWeightControls();
+  } finally {
+    state.privateSaving = false;
+    document.getElementById("private-library-dialog").inert = false;
+  }
 }
 function resetPrivateWordForm() {
   document.getElementById("private-word-form").reset();
@@ -1010,16 +1159,16 @@ function renderPrivateWordList() {
     const word = state.privateWords.find(item => privateWordKey(item.word) === privateWordKey(button.dataset.privateEdit));
     if (word) editPrivateWord(word);
   }));
-  list.querySelectorAll("[data-private-delete]").forEach(button => button.addEventListener("click", () => {
+  list.querySelectorAll("[data-private-delete]").forEach(button => button.addEventListener("click", async () => {
     const word = state.privateWords.find(item => privateWordKey(item.word) === privateWordKey(button.dataset.privateDelete));
-    if (!word || !confirm(`从自建词库删除“${word.word}”？已有学习记录会保留。`)) return;
+    if (!word || !confirm(`从自建词库删除“${word.word}”？已有学习记录会保留；星图中的具体端点和链接会作为历史关系保留。`)) return;
     try {
-      commitPrivateWordList(state.privateWords.filter(item => privateWordKey(item.word) !== privateWordKey(word.word)));
+      await commitPrivateWordList(state.privateWords.filter(item => privateWordKey(item.word) !== privateWordKey(word.word)));
       setText("private-word-status", `已删除“${word.word}”。`);
     } catch (error) { setText("private-word-status", error.message || "保存失败，请检查本机存储空间。"); }
   }));
 }
-function savePrivateWord(event) {
+async function savePrivateWord(event) {
   event.preventDefault();
   if (!state.builtInLibrariesReady) { setText("private-word-status", "请等待内置词库加载完成后再保存。"); return; }
   const original = document.getElementById("private-word-original").value;
@@ -1042,9 +1191,10 @@ function savePrivateWord(event) {
   const duplicate = state.privateWords.find(item => privateWordKey(item.word) === key && privateWordKey(item.word) !== privateWordKey(original));
   if (duplicate) { setText("private-word-status", `自建词库已存在“${duplicate.word}”，请从词条列表编辑。`); return; }
   try {
-    commitPrivateWordList([...state.privateWords.filter(item => privateWordKey(item.word) !== privateWordKey(original)), word]);
+    await commitPrivateWordList([...state.privateWords.filter(item => privateWordKey(item.word) !== privateWordKey(original)), word], { renameFrom: existing?.word || "", replacement: word });
     resetPrivateWordForm();
     setText("private-word-status", `已保存“${word.word}”。`);
+    if (starUi?.waitingForPrivate()) { starUi.finishPrivate(word); document.getElementById("private-library-dialog").close(); }
   } catch (error) { setText("private-word-status", error.message || "保存失败，请检查本机存储空间。"); }
 }
 function renderPrivateImportPreview() {
@@ -1097,11 +1247,11 @@ async function previewPrivateImport(file) {
   }
   renderPrivateImportPreview();
 }
-function commitPrivateImport() {
+async function commitPrivateImport() {
   const pending = state.pendingPrivateImport;
   if (!pending?.entries.length || pending.committed || !state.builtInLibrariesReady) return;
   try {
-    commitPrivateWordList([...state.privateWords, ...pending.entries]);
+    await commitPrivateWordList([...state.privateWords, ...pending.entries]);
     state.pendingPrivateImport = { ...pending, entries: [], committed: true };
     renderPrivateImportPreview();
     setText("private-word-status", `批量导入完成：新增 ${pending.addCount} 个，更新 ${pending.updateCount} 个。`);
@@ -1275,6 +1425,7 @@ document.getElementById("reveal-button").addEventListener("click", reveal); docu
 document.getElementById("continue-learning").addEventListener("click", continueLearning);
 document.getElementById("continue-spelling").addEventListener("click", () => { if (state.mode !== "spelling") return; refreshQueue(); centerStudyPanelAfterChange(); });
 document.getElementById("manage-private-library").addEventListener("click", openPrivateLibrary);
+document.getElementById("private-library-dialog").addEventListener("cancel", event => { if (state.privateSaving) event.preventDefault(); });
 document.getElementById("private-library-close").addEventListener("click", () => document.getElementById("private-library-dialog").close());
 document.getElementById("retry-private-library-index").addEventListener("click", retryPrivateLibraryIndex);
 document.querySelectorAll("[data-private-tab]").forEach(button => button.addEventListener("click", () => selectPrivateEditorTab(button.dataset.privateTab)));
@@ -1291,6 +1442,7 @@ function clearLearningData() { if (!confirm("确定清空本机学习记录吗�
 document.getElementById("clear-learning-data").addEventListener("click", clearLearningData);
 document.addEventListener("keydown", event => {
   if (restoreBlocked) { event.preventDefault(); return; }
+  if (document.querySelector("dialog[open]")) return;
   if (state.mode === "spelling") {
     const target = event.target;
     const inSpellingCard = target instanceof Element && target.closest("#spelling-card-content");
@@ -1396,4 +1548,112 @@ searchInput.addEventListener("compositionend", event => {
 });
 document.getElementById("search-prev").addEventListener("click", () => setSearchPage(state.searchPage - 1)); document.getElementById("search-next").addEventListener("click", () => setSearchPage(state.searchPage + 1));
 document.getElementById("search-exact").addEventListener("change", event => { window.clearTimeout(searchRenderTimer); state.searchExact = event.target.checked; state.searchPage = 1; renderResults(); });
+
+async function syncStarMembers() {
+  if (!starStore || !state.starRecord || starUi?.isActive() || restoreBlocked) return;
+  try {
+    await withDataWriteLock(async () => {
+      if (localStorage.getItem(RESTORE_JOURNAL_KEY) || localStorage.getItem(STAR_PRIVATE_JOURNAL_KEY)) throw new Error("上次保存尚未恢复，请重新打开页面。");
+      const current = await starStore.read();
+      const graph = refreshStarMapMembers(current.graph, state.data, state.libraryStatuses);
+      if (JSON.stringify(graph) !== JSON.stringify(current.graph)) state.starRecord = await starStore.commit(current.headRevisionId, () => graph, { details: { kind: "members" } });
+      else state.starRecord = current;
+      starUi?.summary(state.starRecord);
+    });
+  } catch (error) { setText("star-backup-status", error.message || "星图成员暂未更新，已有关系保留。"); }
+}
+
+function requireStarStore() {
+  if (restoreBlocked || localStorage.getItem(RESTORE_JOURNAL_KEY)) throw new Error("数据恢复未完成，请重新打开页面。");
+  if (!starStore || !state.starRecord) throw new Error(state.starError || "星图数据库不可用。");
+  if (!navigator.locks?.request) throw new Error("此浏览器不支持安全的跨页面保存，请使用新版 Edge 或 Chrome。");
+}
+function readStarPrivateJournal() {
+  const raw = localStorage.getItem(STAR_PRIVATE_JOURNAL_KEY);
+  if (!raw) return null;
+  const saved = JSON.parse(raw);
+  if (!saved || saved.version !== 1 || typeof saved.revisionId !== "string" || !saved.revisionId
+    || saved.before !== null && typeof saved.before !== "string" || typeof saved.after !== "string"
+    || !Array.isArray(JSON.parse(saved.after))) throw new Error("自建词与星图的恢复记录已损坏，请保留备份并停止操作。");
+  return saved;
+}
+function recoverStarPrivateEdit(committed) {
+  const saved = readStarPrivateJournal(); if (!saved) return;
+  const value = committed ? saved.after : saved.before;
+  if (value === null) localStorage.removeItem(PRIVATE_WORDS_KEY);
+  else localStorage.setItem(PRIVATE_WORDS_KEY, value);
+  localStorage.removeItem(STAR_PRIVATE_JOURNAL_KEY);
+}
+function starCurrentContext() {
+  if (localStorage.getItem(PRIVATE_WORDS_KEY) !== state.privateStorageRaw) return { reason: "自建词库已在其他页面更新，请重新打开页面后再建立链接。" };
+  const word = currentWord();
+  if (state.mode === "spelling" && word && !spellingAttemptFor(word).locked) return { reason: "请先完成拼写或主动揭示答案，再建立链接。" };
+  if (word && currentDirection() === "zh-en" && !state.revealed && !state.quizAnswered && state.mode !== "spelling") return { reason: "请先揭晓答案，再建立链接。" };
+  return { word };
+}
+async function initialiseStarLinking() {
+  starUi = createStarLinkUI({
+    vocabulary: () => ({ data: state.data, statuses: state.libraryStatuses, supplements: state.starSupplementStatuses }),
+    record: () => state.starRecord,
+    current: starCurrentContext,
+    async read() { requireStarStore(); state.starRecord = await starStore.read(); starUi.summary(state.starRecord); return state.starRecord; },
+    async commit(expectedHead, update) {
+      return withDataWriteLock(async () => {
+        requireStarStore();
+        if (localStorage.getItem(STAR_PRIVATE_JOURNAL_KEY)) throw new Error("上次自建词保存尚未恢复，请重新打开页面。");
+        if (localStorage.getItem(PRIVATE_WORDS_KEY) !== state.privateStorageRaw) throw new Error("自建词库已在其他页面更新，请重新打开页面后重试。");
+        const next = await starStore.commit(expectedHead, update, { details: { kind: "link" } });
+        state.starRecord = next; return next;
+      });
+    },
+    async retry() {
+      if (state.baseLibraryLoadPromise) await state.baseLibraryLoadPromise;
+      const ids = Object.keys(LIBRARIES).filter(id => id !== "private" && state.libraryStatuses[id] !== "loaded");
+      await Promise.all(ids.map(loadLibrary));
+      if (state.supplementLoadPromise) await state.supplementLoadPromise;
+      if (Object.values(state.starSupplementStatuses).some(status => status !== "loaded")) await loadSupplementData();
+      rebuildLoadedWordIndex();
+      state.failedLibraryIds = ids.filter(id => state.libraryStatuses[id] !== "loaded"); updateLibraryLoadStatus(false);
+    },
+    createPrivate(spelling) {
+      openPrivateLibrary(); document.getElementById("private-word").value = spelling;
+      document.getElementById("private-meaning").focus();
+    },
+    pause() { pausedStarQuiz = !!state.quizAdvanceTimer; if (state.quizAdvanceTimer) { clearTimeout(state.quizAdvanceTimer); state.quizAdvanceTimer = null; } },
+    resume() { if (pausedStarQuiz && state.quizAnswered) state.quizAdvanceTimer = setTimeout(() => { state.quizAdvanceTimer = null; next(); }, 900); pausedStarQuiz = false; },
+    async backup() { requireStarStore(); return starStore.backup(); },
+    async restore(expectedHead, payload) {
+      return withDataWriteLock(async () => {
+        requireStarStore(); const next = await starStore.restore(expectedHead, payload); state.starRecord = next; return next;
+      });
+    },
+    download(payload, filename) {
+      const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" }));
+      const link = document.createElement("a"); link.href = url; link.download = filename; document.body.append(link); link.click(); link.remove(); URL.revokeObjectURL(url);
+    }
+  });
+  document.getElementById("private-library-dialog").addEventListener("close", () => starUi.cancelPrivate());
+  try {
+    await withDataWriteLock(async () => {
+      starStore = await openStarMapStore();
+      await recoverUnifiedRestore(starStore);
+      const journal = readStarPrivateJournal();
+      if (journal) recoverStarPrivateEdit(await starStore.hasRevision(journal.revisionId));
+      state.privateWords = loadPrivateWords(); state.data.private = state.privateWords;
+      state.privateStorageRaw = localStorage.getItem(PRIVATE_WORDS_KEY);
+      state.starRecord = await starStore.read(); state.starError = ""; starUi.summary(state.starRecord);
+    });
+  } catch (error) {
+    state.starError = error.message || "星图数据库无法打开。";
+    starUi.unavailable(state.starError);
+    if (localStorage.getItem(STAR_PRIVATE_JOURNAL_KEY) || localStorage.getItem(RESTORE_JOURNAL_KEY)) {
+      restoreBlocked = true; document.body.inert = true;
+      alert("自建词与星图恢复尚未完成，请释放存储空间后重新打开页面。");
+      throw error;
+    }
+  }
+}
+
+
+await initialiseStarLinking();
 loadData();

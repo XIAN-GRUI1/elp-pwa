@@ -96,7 +96,7 @@ test('backup import, merge, write failures and interrupted recovery', { timeout:
     }
     page.once('dialog', dialog => dialog.accept());
     await page.locator('#learning-data-file').setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(payload)) });
-    await page.waitForFunction(() => localStorage.getItem('elp-private-words-v1') === '[]');
+    await page.waitForFunction(() => localStorage.getItem('elp-private-words-v1') === '[]' && !document.body.inert);
     assert.equal(await page.evaluate(() => localStorage.getItem('elp-restore-journal-v1')), null);
     await page.locator('#merge-learning-data-file').setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(payload)) });
     await page.locator('#merge-dialog').waitFor({ state: 'visible' });
@@ -129,7 +129,7 @@ test('backup import, merge, write failures and interrupted recovery', { timeout:
     });
     page.on('dialog', dialog => dialog.accept());
     await page.locator('#learning-data-file').setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(payload)) });
-    await page.waitForFunction(() => document.body.inert);
+    await page.waitForFunction(() => document.body.inert && document.querySelector("#data-backup-status").textContent.includes("恢复未完成"));
     assert.notEqual(await page.evaluate(() => localStorage.getItem('elp-restore-journal-v1')), null);
     await page.reload();
     await page.waitForFunction(() => document.querySelector('#load-status').textContent === '词库已就绪');
@@ -138,7 +138,7 @@ test('backup import, merge, write failures and interrupted recovery', { timeout:
     const event = { eventId: 'test-event', timestamp: 1700000000000, word: 'fixtureword', source: 'cet6', rating: 'easy', mode: 'learn', localDay: '2023-11-15', timezoneOffsetMinutes: 480, deviceId: 'test-device' };
     const withEvent = { ...payload, records: { ...payload.records, events: [event] } };
     await page.locator('#learning-data-file').setInputFiles({ name: 'first.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(withEvent)) });
-    await page.waitForFunction(() => JSON.parse(localStorage.getItem('elp-events-v1') || '[]').length === 1);
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('elp-events-v1') || '[]').length === 1 && !document.body.inert);
     const conflict = { ...event, rating: 'hard' };
     const incoming = { ...payload, records: { ...payload.records, events: [event, conflict] } };
     await page.locator('#merge-learning-data-file').setInputFiles({ name: 'merge.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(incoming)) });

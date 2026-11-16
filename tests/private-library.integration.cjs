@@ -32,6 +32,7 @@ test('private library create, edit, duplicate checks, batch files and export', {
     await page.locator('#private-word').fill('privatealpha');
     await page.locator('#private-meaning').fill('初始释义');
     await page.locator('#private-word-save').click();
+    await page.waitForFunction(() => document.querySelector('#private-word-status').textContent.includes('已保存'));
     assert.match(await page.locator('#private-word-status').textContent(), /已保存/);
     for (const [word, status] of [['PRIVATEALPHA', /已存在/], ['builtinword', /内置词库/]]) {
       await page.locator('#private-word').fill(word);
@@ -42,6 +43,7 @@ test('private library create, edit, duplicate checks, batch files and export', {
     await page.locator('[data-private-edit="privatealpha"]').click();
     await page.locator('#private-meaning').fill('修改后的释义');
     await page.locator('#private-word-save').click();
+    await page.waitForFunction(() => document.querySelector('#private-word-list').textContent.includes('修改后的释义'));
     assert.match(await page.locator('#private-word-list').textContent(), /修改后的释义/);
     await page.locator('[data-private-tab="batch"]').click();
     for (const [name, content] of [['test.csv', 'word,meaning\nprivatecsv,"逗号,释义"\nbuiltinword,跳过\nprivatecsv,重复'], ['test.tsv', 'word\tmeaning\nprivatetsv\t表格词条'], ['test.json', JSON.stringify([{ word: 'privatejson', meaning: 'JSON词条' }])]]) {
@@ -49,6 +51,7 @@ test('private library create, edit, duplicate checks, batch files and export', {
       await page.waitForFunction(() => !document.querySelector('#private-import-commit').disabled);
       if (name.endsWith('.csv')) assert.match(await page.locator('#private-import-preview').textContent(), /2 行需修正/);
       await page.locator('#private-import-commit').click();
+      await page.waitForFunction(() => document.querySelector('#private-import-preview').textContent.includes('已完成：新增 1 个'));
       assert.match(await page.locator('#private-import-preview').textContent(), /已完成：新增 1 个/);
     }
     await page.locator('#private-import-file').setInputFiles({ name: 'bad.csv', mimeType: 'text/csv', buffer: Buffer.from('word,meaning\nx,"unclosed') });
@@ -60,7 +63,8 @@ test('private library create, edit, duplicate checks, batch files and export', {
     await page.locator('#export-learning-data').click();
     const download = await downloadPromise;
     const payload = JSON.parse(fs.readFileSync(await download.path(), 'utf8'));
-    assert.equal(payload.version, 2);
+    assert.equal(payload.version, 3);
+    assert.equal(payload.records.starMap.format, "elp-star-map-backup");
     assert.equal(payload.records.privateWords.length, 4);
     assert.equal(payload.settings.direction, 'random');
     assert.match(payload.metadata.backupId, /^backup-/);

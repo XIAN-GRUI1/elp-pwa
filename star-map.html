@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102a35"><meta name="description" content="查看和管理由你建立的单词关系">
+  <title>ELP | 单词星网</title>
+  <script>try { document.documentElement.dataset.theme = localStorage.getItem("elp-theme-v1") === "night" ? "night" : "day"; } catch { document.documentElement.dataset.theme = "day"; }</script>
+  <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="star-network.css">
+  <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
+</head>
+<body>
+  <div class="header-reveal"><button id="header-toggle" class="edge-control header-toggle" type="button" aria-label="打开导航" aria-expanded="false" aria-controls="network-header" title="导航">⌄</button>
+  <header class="network-header" id="network-header">
+    <a class="network-brand" href="./" aria-label="返回 ELP 学习页"><span>ELP</span></a>
+    <div class="network-heading"><p>WORDS, CONNECTED</p><h1 id="network-title">我的单词星图</h1></div>
+    <nav aria-label="星图导航"><div class="view-switch" role="group" aria-label="星图视图"><button id="view-universe" type="button" aria-pressed="false">三维星图</button><button id="view-flat" type="button" aria-pressed="true">二维星网</button></div><a href="./three-preview.html" class="plain-link">三维预览</a><a href="./" class="plain-link">返回学习</a></nav>
+  </header></div>
+  <main class="network-shell">
+    <button id="sidebar-toggle" class="edge-control sidebar-toggle" type="button" aria-label="打开关系筛选" aria-expanded="false" aria-controls="network-sidebar" title="关系筛选">☰</button>
+    <button id="inspector-toggle" class="edge-control inspector-toggle" type="button" aria-label="打开关系详情" aria-expanded="false" aria-controls="network-inspector" title="关系详情">☷</button>
+    <aside id="network-sidebar" class="network-sidebar" aria-label="星网筛选">
+      <div class="section-heading"><h2>关系视角</h2><span id="view-badge" class="small-badge">3D</span></div>
+      <p class="help">每一颗星，是一个词群。沿着自己建立的关系，重新认识单词。</p>
+      <div class="network-counts"><div><strong id="group-count">0</strong><span>词群</span></div><div><strong id="link-count">0</strong><span>实际链接</span></div><div><strong id="visible-count">0</strong><span>可见链接</span></div></div>
+      <div class="section-heading"><h3>链接类型</h3><div class="text-actions"><button id="types-all" type="button">全选</button><button id="types-none" type="button">全不选</button></div></div>
+      <div id="type-filters" class="type-filters"></div>
+      <p class="help">筛选仅隐藏关系线，词群与位置始终保留。</p>
+      <details class="type-manager"><summary>管理链接类型</summary><form id="new-type-form"><label for="new-type-name">新类型名称</label><div class="inline-form"><input id="new-type-name" maxlength="100" placeholder="如：易混淆" required><button type="submit">添加</button></div></form><div id="type-manager-list"></div></details>
+      <div class="section-heading"><h3>定位词群</h3><button id="clear-selection" type="button" class="text-button">取消选择</button></div>
+      <label class="sr-only" for="group-search">按拼写查找词群</label><input id="group-search" type="search" placeholder="输入拼写，定位一颗星…" autocomplete="off">
+      <label class="isolated-filter"><input id="only-isolated" type="checkbox">列表只看真正孤立的词群</label>
+      <div id="group-list" class="group-list"></div>
+      <p id="library-status" class="help" role="status">正在准备词库…</p><button id="retry-vocabulary" type="button" class="secondary">重试词库</button>
+      <a href="./" class="backup-link">返回学习页备份星图</a>
+    </aside>
+    <section class="network-stage" aria-label="二维单词关系画布">
+      <div id="canvas-container" class="canvas-container" data-view="flat">
+        <div id="universe-stage" class="universe-stage" hidden><canvas id="star-universe" tabindex="0" role="group" aria-label="三维单词星图：拖动旋转，滚轮或双指缩放，点击词群聚焦，按加号展开来源。可使用标签按钮选择词群。"></canvas><div id="universe-labels" class="universe-labels" aria-label="三维词群与成员"></div></div>
+        <svg id="star-network" xmlns="http://www.w3.org/2000/svg" tabindex="0" role="group" aria-label="单词星网，可拖动平移，滚轮或双指缩放，点击词群选择并展开">
+          <defs><pattern id="dot-grid" width="32" height="32" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="0.7" fill="#a2c3ce" opacity=".14"/></pattern></defs>
+          <rect id="canvas-background" width="100%" height="100%" fill="url(#dot-grid)"/>
+          <g id="network-world"><g id="network-lines"></g><g id="network-nodes"></g></g>
+        </svg>
+        <div id="network-empty" class="network-empty" hidden><span class="empty-constellation" aria-hidden="true">✦</span><h2>你的第一片星空，从一次联想开始</h2><p>将两个具体词条建立链接，它们就会出现在这里。</p><button id="empty-create" class="primary" type="button">建立第一个链接</button><a href="./">返回学习，边背边连接</a></div>
+      </div>
+      <details class="stage-menu"><summary class="edge-control" title="星图工具" aria-label="星图工具">⚙</summary><div class="stage-menu-content">
+        <div class="canvas-toolbar"><div><span class="live-dot"></span><span id="canvas-caption">全部关系</span></div><div class="toolbar-actions"><button id="create-network-link" class="primary" type="button" disabled>＋ 建立链接</button><button id="undo-network" type="button" title="撤销当前页面最近 30 次操作；重新打开页面后不保留撤销列表" disabled>撤销</button><button id="refresh-network" type="button">刷新数据</button></div></div>
+        <div class="canvas-controls"><button id="zoom-out" aria-label="缩小" type="button">−</button><output id="zoom-value">100%</output><button id="zoom-in" aria-label="放大" type="button">＋</button><button id="fit-network" type="button">查看全部</button><button id="reset-camera" type="button">重置视角</button></div>
+        <p id="canvas-hint" class="canvas-hint">拖动平移 · 滚轮 / 双指缩放 · 双击空白放大</p>
+      <div class="universe-options" id="universe-options" hidden><label><input id="universe-auto-rotate" type="checkbox">自动旋转</label><button id="universe-exit-focus" type="button">退出聚焦</button><span id="universe-status" role="status">正在准备三维视图…</span></div>
+      <p id="network-status" class="network-status" role="status" aria-live="polite">正在打开本机星图…</p>
+      </div></details>
+      <p id="universe-fallback" class="universe-fallback" role="status" hidden></p>
+    </section>
+    <aside id="network-inspector" class="network-inspector" aria-label="选中词群与具体关系">
+      <div class="section-heading"><h2>关系详情</h2><span id="selection-count" class="small-badge">未选择</span></div>
+      <p id="inspector-intro" class="help">点击词群选择聚焦，按加号展开来源；点击连线查看真实的具体关系。可累积选择多个词群。</p>
+      <div id="selected-groups"></div><div id="member-detail"></div>
+      <section id="relation-section"><div class="section-heading"><h3>具体链接</h3><span id="relation-count" class="help"></span></div><p class="help">这里只列出当前筛选可见的链接。修改或删除只作用于选中的具体一条。</p><div id="relation-list"></div></section>
+    </aside>
+  </main>
+  <dialog id="network-link-dialog" aria-labelledby="network-link-title"><form id="network-link-form">
+    <div class="section-heading"><h2 id="network-link-title">建立单词链接</h2><button id="close-network-link" type="button" class="icon-button" aria-label="关闭">×</button></div>
+    <p class="help">查询全部词库，同拼写仍请选定具体来源。历史端点以快照标注。</p>
+    <div class="endpoint-fields"><section><label for="from-query">起点拼写</label><input id="from-query" autocomplete="off" autocapitalize="none" spellcheck="false" required><p id="from-status" class="help"></p><div id="from-results" class="endpoint-results" role="group" aria-label="起点具体词条"></div></section><section><label for="to-query">目标拼写</label><input id="to-query" autocomplete="off" autocapitalize="none" spellcheck="false" required><p id="to-status" class="help"></p><div id="to-results" class="endpoint-results" role="group" aria-label="目标具体词条"></div></section></div>
+    <label for="network-link-type">链接类型</label><select id="network-link-type"></select><label id="network-custom-field" hidden>新类型名称<input id="network-custom-name" maxlength="100"></label>
+    <p id="network-link-status" class="help" role="status"></p><p class="help">词库无目标词时，可以返回学习页添加自建词后再建链。</p>
+    <div class="dialog-actions"><button id="cancel-network-link" type="button">取消</button><button type="submit" id="save-network-link" class="primary">保存链接</button></div>
+  </form></dialog>
+  <script type="module" src="star-network.mjs"></script><script src="pwa.js"></script>
+</body>
+</html>

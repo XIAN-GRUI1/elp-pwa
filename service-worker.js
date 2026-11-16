@@ -1,12 +1,27 @@
-const SHELL_CACHE_NAME = "elp-pwa-shell-v49";
+const SHELL_CACHE_NAME = "elp-pwa-shell-v56";
 // Bump when the application shell or worker behavior changes.
 const DATA_CACHE_NAME = "elp-pwa-data-v1";
 const LEGACY_CACHE_PREFIX = "elp-pwa-v";
 const APP_SHELL = [
   "./",
   "./index.html",
+  "./star-map.html",
+  "./three-preview.html",
+  "./three-preview.mjs",
+  "./vendor/three/three.module.js",
+  "./vendor/three/three.core.js",
+  "./vendor/three/addons/controls/OrbitControls.js",
+  "./star-network.css",
+  "./star-network.mjs",
+  "./star-universe.mjs",
+  "./star-universe-layout.mjs",
+  "./star-network-layout.mjs",
+  "./star-vocabulary.mjs",
   "./styles.css",
   "./app.js",
+  "./star-map.mjs",
+  "./star-map-store.mjs",
+  "./star-link-ui.mjs",
   "./search.mjs",
   "./private-words.mjs",
   "./vocabulary.mjs",
@@ -14,6 +29,10 @@ const APP_SHELL = [
   "./learning-queue.mjs",
   "./backup-merge.mjs",
   "./backup-format.mjs",
+  "./star-map-merge.mjs",
+  "./private-word-merge.mjs",
+  "./backup-merge-ui.mjs",
+  "./unified-restore.mjs",
   "./spelling.mjs",
   "./learning-session.mjs",
   "./pwa.js",
@@ -115,9 +134,19 @@ self.addEventListener("fetch", event => {
     });
     event.waitUntil(refreshPromise.catch(() => {}));
     event.respondWith((async () => {
-      const cached = await (await shellCachePromise).match(event.request);
+      const shellCache = await shellCachePromise;
+      const cached = await shellCache.match(event.request);
       if (cached) return cached;
-      try { return await refreshPromise; } catch { return caches.match("./index.html"); }
+      if (event.request.mode === "navigate") {
+        const path = new URL(event.request.url).pathname;
+        const page = ["./star-map.html", "./three-preview.html"].find(file => {
+          const pathname = new URL(file, self.location.href).pathname;
+          return path === pathname || path === pathname.replace(/\.html$/, "");
+        }) || "./index.html";
+        const navigation = await shellCache.match(page);
+        if (navigation) return navigation;
+      }
+      try { return await refreshPromise; } catch { return new Response("Offline resource unavailable", { status: 503, statusText: "Offline" }); }
     })());
     return;
   }
