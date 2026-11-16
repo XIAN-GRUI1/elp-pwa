@@ -1,4 +1,4 @@
-const SHELL_CACHE_NAME = "elp-pwa-shell-v56";
+const SHELL_CACHE_NAME = "elp-pwa-shell-v57";
 // Bump when the application shell or worker behavior changes.
 const DATA_CACHE_NAME = "elp-pwa-data-v1";
 const LEGACY_CACHE_PREFIX = "elp-pwa-v";
@@ -52,6 +52,11 @@ function isShellRequest(request) {
   if (url.origin !== self.location.origin) return false;
   if (request.mode === "navigate") return true;
   return APP_SHELL.some(file => new URL(file, self.location.href).pathname === url.pathname);
+}
+
+function navigationResponse(response) {
+  // A redirected cached response cannot be returned directly for navigation.
+  return response.redirected ? new Response(response.body, { status: response.status, statusText: response.statusText, headers: response.headers }) : response;
 }
 
 async function migrateLegacyDataCache(cacheName, dataCache) {
@@ -136,7 +141,7 @@ self.addEventListener("fetch", event => {
     event.respondWith((async () => {
       const shellCache = await shellCachePromise;
       const cached = await shellCache.match(event.request);
-      if (cached) return cached;
+      if (cached) return event.request.mode === "navigate" ? navigationResponse(cached) : cached;
       if (event.request.mode === "navigate") {
         const path = new URL(event.request.url).pathname;
         const page = ["./star-map.html", "./three-preview.html"].find(file => {
@@ -144,9 +149,12 @@ self.addEventListener("fetch", event => {
           return path === pathname || path === pathname.replace(/\.html$/, "");
         }) || "./index.html";
         const navigation = await shellCache.match(page);
-        if (navigation) return navigation;
+        if (navigation) return navigationResponse(navigation);
       }
-      try { return await refreshPromise; } catch { return new Response("Offline resource unavailable", { status: 503, statusText: "Offline" }); }
+      try {
+        const response = await refreshPromise;
+        return event.request.mode === "navigate" ? navigationResponse(response) : response;
+      } catch { return new Response("Offline resource unavailable", { status: 503, statusText: "Offline" }); }
     })());
     return;
   }
