@@ -11,7 +11,8 @@ test('learning page loads real dictionaries without horizontal overflow', async 
   await page.goto('/');
   await expect(page.locator('#load-status')).toHaveText('词库已就绪');
   await expect(page.locator('#word')).not.toBeEmpty();
-  await expect(page.locator('#open-star-network')).toHaveAttribute('href', 'star-map.html');
+  await expect(page.locator('.topbar #open-star-network')).toHaveAttribute('href', 'star-map.html');
+  await expect(page.locator('#open-three-preview')).toHaveCount(0);
   await capture(page, testInfo, 'learning-page');
   expect(errors).toEqual([]);
 });
@@ -34,11 +35,13 @@ test('star map renders concrete links and filters without removing nodes', async
         'type:synonym', 'link:browser-smoke'));
     } finally { store.close(); }
   });
+  await page.locator('.stage-menu summary').click();
   await page.locator('#refresh-network').click();
   await expect(page.locator('#group-count')).toHaveText('2');
   await expect(page.locator('#link-count')).toHaveText('1');
   await expect(page.locator('.network-node')).toHaveCount(2);
   await expect(page.locator('.network-edge')).toHaveCount(1);
+  await page.locator('#sidebar-toggle').click();
   await page.locator('#types-none').click();
   await expect(page.locator('.network-edge')).toHaveCount(0);
   await expect(page.locator('.network-node')).toHaveCount(2);

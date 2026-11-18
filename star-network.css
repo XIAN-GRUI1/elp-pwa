@@ -11,6 +11,10 @@ dialog { width:min(720px,calc(100vw - 24px)); max-height:calc(100dvh - 24px); pa
 .network-node [role=button]:focus-visible .node-card { stroke:#c5f9e5; stroke-width:3px; }
 .network-edge:focus-visible .edge-visible { stroke-opacity:1; stroke-width:3px; }
 
+/* Keep the empty-state constellation centered in the full immersive canvas. */
+.network-empty { inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:24px; }
+.network-empty h2,.network-empty p { max-width: min(520px, 90vw); }
+
 /* The two renderers share controls and data; labels stay native buttons for keyboard access. */
 .view-switch { display:flex; gap:3px; padding:3px; background:#edf4f1; border-radius:10px; }
 .view-switch button { border:0; background:transparent; color:#5e776e; min-height:32px; padding:6px 10px; white-space:nowrap; }
