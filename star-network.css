@@ -60,7 +60,8 @@ html,body { width:100%; height:100%; overflow:hidden; }
 .network-sidebar,.network-inspector { position:fixed; z-index:105; top:0; bottom:0; width:min(310px,calc(100vw - 58px)); max-height:none; overflow:auto; padding:28px 22px; transition:transform .2s ease,visibility .2s; visibility:hidden; box-shadow:0 0 24px #0003; }
 .network-sidebar { left:0; transform:translateX(-100%); } .network-inspector { right:0; transform:translateX(100%); }
 .sidebar-open .network-sidebar,.inspector-open .network-inspector { transform:translateX(0); visibility:visible; }
-.sidebar-open .sidebar-toggle { left:min(320px,calc(100vw - 48px)); } .inspector-open .inspector-toggle { right:min(320px,calc(100vw - 48px)); }
+.sidebar-open .sidebar-toggle { left:min(320px,calc(100vw - 48px)); z-index:112; } .inspector-open .inspector-toggle { right:min(320px,calc(100vw - 48px)); z-index:112; }
+@media(max-width:460px) { .sidebar-open .inspector-toggle,.inspector-open .sidebar-toggle { opacity:0; pointer-events:none; } }
 .stage-menu { position:fixed; z-index:110; left:14px; bottom:14px; }
 .stage-menu summary { list-style:none; } .stage-menu summary::-webkit-details-marker { display:none; }
 .stage-menu-content { position:absolute; left:0; bottom:52px; width:min(430px,calc(100vw - 28px)); max-height:calc(100dvh - 90px); overflow:auto; background:#102f39f5; border:1px solid #ffffff26; border-radius:8px; box-shadow:0 8px 24px #0005; }

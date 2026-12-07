@@ -2,6 +2,7 @@ import { validateStarBackup } from "./star-map-store.mjs";
 import { LIBRARIES, WEIGHT_PRESETS, matchingWeightPreset } from "./vocabulary.mjs";
 import { LOOP_REVIEW_MODE, normalizeEventList, normalizeProgressMap, progressRecordParts } from "./learning-records.mjs";
 import { normalizePrivateWordList } from "./private-words.mjs";
+import { normalizeSpeechAccent } from "./speech.mjs";
 
 const BACKUP_FORMAT = "elp-learning-data";
 const BACKUP_VERSION = 3;
@@ -27,7 +28,7 @@ function backupHistory(state) {
 function buildBackupPayload(state, makeId, starMap) {
   const verifiedStarMap = validateStarBackup(starMap);
   const backupId = makeId("backup");
-  return { format: BACKUP_FORMAT, version: BACKUP_VERSION, metadata: { schemaVersion: BACKUP_VERSION, progressKeyFormat: "source:word", backupId, deviceId: state.deviceId, parentBackupIds: [...state.parentBackupIds], exportedAt: new Date().toISOString(), timezoneOffsetMinutes: -new Date().getTimezoneOffset() }, settings: { selected: [...state.selected], mode: state.mode, direction: state.direction, directionRatio: state.directionRatio, theme: state.theme, dailyTarget: state.dailyTarget, weights: { ...state.weights }, customWeights: state.customWeights ? { ...state.customWeights } : null, weightPreset: state.weightPreset }, records: { progress: state.progress, events: state.events, quizMistakes: state.quizMistakes, privateWords: state.privateWords, starMap: verifiedStarMap }, history: backupHistory(state) };
+  return { format: BACKUP_FORMAT, version: BACKUP_VERSION, metadata: { schemaVersion: BACKUP_VERSION, progressKeyFormat: "source:word", backupId, deviceId: state.deviceId, parentBackupIds: [...state.parentBackupIds], exportedAt: new Date().toISOString(), timezoneOffsetMinutes: -new Date().getTimezoneOffset() }, settings: { selected: [...state.selected], mode: state.mode, direction: state.direction, directionRatio: state.directionRatio, speechAccent: normalizeSpeechAccent(state.speechAccent), autoPronounce: Boolean(state.autoPronounce), theme: state.theme, dailyTarget: state.dailyTarget, weights: { ...state.weights }, customWeights: state.customWeights ? { ...state.customWeights } : null, weightPreset: state.weightPreset }, records: { progress: state.progress, events: state.events, quizMistakes: state.quizMistakes, privateWords: state.privateWords, starMap: verifiedStarMap }, history: backupHistory(state) };
 }
 function finiteNumber(value, fallback = 0) { const number = Number(value); return Number.isFinite(number) ? number : fallback; }
 function normalizeBackupWeights(value, fallback = WEIGHT_PRESETS.equal) { const source = value && typeof value === "object" && !Array.isArray(value) ? value : fallback; return Object.fromEntries(Object.keys(LIBRARIES).map(id => [id, Math.min(100, Math.max(0, finiteNumber(source[id], fallback[id] ?? 25)))])); }
@@ -56,12 +57,14 @@ function normalizeBackupData(payload) {
   const mode = ["learn", "quiz", "review", LOOP_REVIEW_MODE, "spelling"].includes(settings.mode) ? settings.mode : "learn";
   const direction = ["zh-en", "en-zh", "random"].includes(settings.direction) ? settings.direction : "en-zh";
   const directionRatio = Math.min(100, Math.max(0, Math.round(finiteNumber(settings.directionRatio, 75))));
+  const speechAccent = normalizeSpeechAccent(settings.speechAccent);
+  const autoPronounce = Boolean(settings.autoPronounce);
   const theme = settings.theme === "night" ? "night" : "day";
   const dailyTarget = Math.min(200, Math.max(20, Math.round(finiteNumber(settings.dailyTarget, 20))));
   const weightPreset = ["equal", "cet6", "postgrad", "toefl", "sat", "entry", "custom"].includes(settings.weightPreset) ? settings.weightPreset : (matchingWeightPreset(weights) || "custom");
   const parentBackupIds = Array.isArray(metadata.parentBackupIds) ? metadata.parentBackupIds.filter(item => typeof item === "string" && item.trim()).slice(-8) : [];
   if (typeof metadata.backupId === "string" && metadata.backupId.trim()) parentBackupIds.push(metadata.backupId);
-  return { starMap, version: Number(payload.version), backupId: typeof metadata.backupId === "string" ? metadata.backupId : "", progress, events, quizMistakes, privateWords, selected, mode, direction, directionRatio, theme, dailyTarget, weights, customWeights, weightPreset, parentBackupIds: [...new Set(parentBackupIds)].slice(-8) };
+  return { starMap, version: Number(payload.version), backupId: typeof metadata.backupId === "string" ? metadata.backupId : "", progress, events, quizMistakes, privateWords, selected, mode, direction, directionRatio, speechAccent, autoPronounce, theme, dailyTarget, weights, customWeights, weightPreset, parentBackupIds: [...new Set(parentBackupIds)].slice(-8) };
 }
 
 export { BACKUP_FORMAT, BACKUP_VERSION, buildBackupPayload, normalizeBackupData };

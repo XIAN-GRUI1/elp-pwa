@@ -78,4 +78,17 @@ function queryVocabulary(data, statuses, spelling) {
   return { matches, failed, pending, complete: !failed.length && !pending.length };
 }
 
-export { LIBRARIES, DICT_FILES, ETYMOLOGY_FILES, PHONETIC_FILES, INITIAL_LIBRARY, CORE_LIBRARY_FILES, WEIGHT_PRESETS, matchingWeightPreset, mergeLibraryEntries, loadBuiltInLibrary, queryVocabulary };
+function sharedEtymologyFor(word, etymologyByWord) {
+  if (!word) return { etymology: null, morphemes: [] };
+  const ownSummary = String(word.etymology?.summary || "").trim();
+  const ownMorphemes = Array.isArray(word.morphemes) ? word.morphemes.filter(item => item?.form && item?.meaning) : [];
+  if (ownSummary || ownMorphemes.length) return { etymology: ownSummary ? word.etymology : null, morphemes: ownMorphemes };
+  const key = String(word.word || "").trim().toLowerCase();
+  const shared = key && etymologyByWord && typeof etymologyByWord === "object" ? etymologyByWord[key] : null;
+  if (!shared) return { etymology: null, morphemes: [] };
+  const sharedSummary = String(shared.etymology?.summary || "").trim();
+  const sharedMorphemes = Array.isArray(shared.morphemes) ? shared.morphemes.filter(item => item?.form && item?.meaning) : [];
+  return { etymology: sharedSummary ? shared.etymology : null, morphemes: sharedMorphemes };
+}
+
+export { LIBRARIES, DICT_FILES, ETYMOLOGY_FILES, PHONETIC_FILES, INITIAL_LIBRARY, CORE_LIBRARY_FILES, WEIGHT_PRESETS, matchingWeightPreset, mergeLibraryEntries, loadBuiltInLibrary, queryVocabulary, sharedEtymologyFor };

@@ -1,5 +1,5 @@
 const JOURNAL_KEY = "elp-restore-journal-v1";
-const ALLOWED_KEYS = new Set(["elp-progress-v1", "elp-events-v1", "elp-quiz-mistakes-v1", "elp-backup-lineage-v1", "elp-private-words-v1", "elp-daily-target-v1", "elp-direction-v1", "elp-direction-ratio-v1", "elp-theme-v1", "elp-library-weights-v1", "elp-library-custom-weights-v1"]);
+const ALLOWED_KEYS = new Set(["elp-progress-v1", "elp-events-v1", "elp-quiz-mistakes-v1", "elp-backup-lineage-v1", "elp-private-words-v1", "elp-daily-target-v1", "elp-direction-v1", "elp-direction-ratio-v1", "elp-speech-accent-v1", "elp-auto-pronounce-v1", "elp-theme-v1", "elp-library-weights-v1", "elp-library-custom-weights-v1"]);
 function validateEntries(entries) {
   if (!Array.isArray(entries) || entries.some(item => !Array.isArray(item) || item.length !== 2 || !ALLOWED_KEYS.has(item[0]) || item[1] !== null && typeof item[1] !== "string") || new Set(entries.map(item => item[0])).size !== entries.length) throw new Error("统一恢复记录已损坏，请保留备份并停止操作。");
 }

@@ -169,6 +169,19 @@
           </label>
         </section>
 
+        <section class="side-section speech-section">
+          <div class="section-kicker">语音朗读</div>
+          <div class="mode-switch speech-accent-switch" role="group" aria-label="发音口音">
+            <button class="mode-button active" type="button" data-speech-accent="en-US" aria-pressed="true">美音</button>
+            <button class="mode-button" type="button" data-speech-accent="en-GB" aria-pressed="false">英音</button>
+          </div>
+          <label class="speech-auto-option">
+            <input id="auto-pronounce" type="checkbox">
+            <span>新词 / 揭晓后自动朗读</span>
+          </label>
+          <p id="speech-support-note" class="speech-support-note is-hidden">当前浏览器不支持语音朗读</p>
+        </section>
+
         <section class="side-section side-tip">
           <div class="section-kicker">今日节奏</div>
           <div class="daily-target"><strong id="daily-count">0</strong><span>/ <b id="daily-target-label">20</b> 词</span></div>
@@ -198,6 +211,7 @@
           <p id="star-backup-status" class="star-help" role="status"></p>
         </details>
           <p id="data-backup-status">统一备份包含学习记录、自建词、偏好及星图完整历史。</p>
+          <p id="storage-usage-status" class="storage-usage-status"></p>
         </section>
       </aside>
 
@@ -253,9 +267,13 @@
             <div class="word-line"><span id="word-level" class="level-tag">CET6</span><span id="word-index" class="word-index">01</span></div>
             <div id="standard-card-content" class="standard-card-content">
               <div id="word" class="word">加载中</div>
-              <div id="word-phonetic" class="word-phonetic">音标加载中</div>
+              <div class="word-audio-row">
+                <div id="word-phonetic" class="word-phonetic">音标加载中</div>
+                <button id="speak-word-button" class="speak-button" type="button" aria-label="朗读当前单词" title="朗读当前单词 (R)">🔊 朗读</button>
+              </div>
               <div id="word-source" class="word-source">English word</div>
               <div id="definition" class="definition is-hidden"></div>
+              <details id="star-relations" class="star-relations card-section is-hidden"></details>
               <details id="etymology" class="etymology card-section is-hidden"></details>
               <details id="phrases" class="phrases card-section is-hidden"></details>
               <details id="sentences" class="sentences card-section is-hidden"></details>
@@ -265,18 +283,20 @@
               <button id="retry-load" class="button button-primary is-hidden" type="button">重试未加载词库</button>
               </div>
               <div id="rating-actions" class="rating-actions is-hidden">
-                <button class="rating-button rating-hard" data-rating="hard"><span>不认识</span><small>1</small></button>
-                <button class="rating-button rating-mid" data-rating="mid"><span>模糊</span><small>2</small></button>
-                <button class="rating-button rating-easy" data-rating="easy"><span>认识</span><small>3</small></button>
+                <button class="rating-button rating-hard" data-rating="hard"><span class="rating-main"><b>不认识</b><em class="rating-interval" data-rating-interval="hard">今日再练</em></span><small>1</small></button>
+                <button class="rating-button rating-mid" data-rating="mid"><span class="rating-main"><b>模糊</b><em class="rating-interval" data-rating-interval="mid">2 天后</em></span><small>2</small></button>
+                <button class="rating-button rating-easy" data-rating="easy"><span class="rating-main"><b>认识</b><em class="rating-interval" data-rating-interval="easy">3 天后</em></span><small>3</small></button>
               </div>
             </div>
             <form id="spelling-card-content" class="spelling-card-content is-hidden">
               <div id="spelling-meaning" class="spelling-meaning"></div>
+              <div class="spelling-audio-bar"><button id="speak-spelling-button" class="speak-button" type="button" aria-label="听单词发音">🔊 听发音</button></div>
               <div id="spelling-pattern" class="spelling-pattern is-hidden" aria-label="单词缺字提示"></div>
               <label class="spelling-entry"><span id="spelling-entry-label">英文拼写</span><input id="spelling-input" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="done"></label>
               <label class="spelling-fuzzy"><input id="spelling-fuzzy" type="checkbox"><span>拼写模糊 <kbd class="key-hint">1</kbd></span></label>
               <div id="spelling-answer" class="spelling-answer is-hidden"></div>
               <div id="spelling-feedback" class="spelling-feedback" role="status" aria-live="polite"></div>
+              <details id="spelling-star-relations" class="star-relations card-section is-hidden"></details>
               <div class="spelling-actions">
                 <button id="spelling-check" class="button button-primary" type="submit">校正拼写 <kbd class="key-hint">Enter</kbd></button>
                 <button id="spelling-reveal" class="button button-outline" type="button">揭示答案 <kbd class="key-hint">Alt</kbd></button>

@@ -30,7 +30,9 @@ let store, record, positions = {}, universeLayout = null, camera = { x: 0, y: 0,
 let visibleTypes = new Set(), knownTypes = new Set(), selected = new Set(), expanded = new Set(), activePair = null, activeEntry = null;
 let undoStack = [], busy = false, saveTimer = null, saveChain = Promise.resolve(), editingHead = null, endpointChoices = { from: null, to: null };
 let viewMode = "flat", universe = null, universePromise = null, viewEpoch = 0;
-const requestedView = new URLSearchParams(location.search).get("view") === "flat" ? "flat" : "3d";
+const initialParams = new URLSearchParams(location.search);
+const requestedView = initialParams.get("view") === "flat" ? "flat" : "3d";
+let requestedGroup = initialParams.get("group") || "";
 let width = 700, height = 650, pointers = new Map(), gesture = null, moved = false, suppressClick = false, lastTap = null, lastTouchAt = -Infinity;
 const svg = $("star-network"), world = $("network-world"), linkDialog = $("network-link-dialog");
 const vocabulary = createStarVocabulary(vocabularyChanged);
@@ -75,7 +77,16 @@ async function reload({ fit = false } = {}) {
     updateTypes(next.graph); record = next;
     positions = stableStarLayout(record.graph, positions);
     selected = new Set([...selected].filter(id => record.graph.groups.some(group => group.id === id)));
-    render(); if (fit) fitAll();
+    if (requestedGroup) {
+      if (record.graph.groups.some(group => group.id === requestedGroup)) {
+        selected.add(requestedGroup);
+        fit = false;
+      }
+      requestedGroup = "";
+    }
+    render();
+    if (viewMode === "flat" && selected.size === 1 && !fit) focusGroup([...selected][0]);
+    else if (fit) fitAll();
     viewReady = true; queueViewSave();
     message(record.graph.groups.length ? (viewMode === "3d" ? "拖动旋转星图；选中词群会聚焦，按加号展开来源。" : "拖动探索星网，点击词群或关系线查看详情。") : "还没有词群。可以在这里建立链接，或返回学习时建立。");
     if (localStorage.getItem("elp-star-private-journal-v1") || localStorage.getItem("elp-restore-journal-v1")) message("检测到未完成的保存。可查看历史快照，请先返回学习页恢复后再编辑。");

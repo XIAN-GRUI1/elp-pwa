@@ -1,5 +1,6 @@
 import { normalizeEvent, progressStorageKey, isLibraryId } from "./learning-records.mjs";
 import { mergePrivateWordLists } from "./private-words.mjs";
+import { replayScheduleFromEvents } from "./srs.mjs";
 
 function eventContentSignature(event) { return JSON.stringify([event.timestamp, event.word, event.source, event.rating, event.mode, event.localDay, event.timezoneOffsetMinutes, event.deviceId]); }
 function stableHash(value) { let first = 2166136261; let second = 5381; for (let index = 0; index < value.length; index += 1) { const code = value.charCodeAt(index); first = Math.imul(first ^ code, 16777619); second = Math.imul(second, 33) ^ code; } return `${(first >>> 0).toString(16).padStart(8, "0")}${(second >>> 0).toString(16).padStart(8, "0")}`; }
@@ -46,11 +47,19 @@ function mergeProgressFromEvents(leftProgress, leftEvents, rightProgress, rightE
       const stored = candidates.get(key) || []; stored.push(record); candidates.set(key, stored);
     });
   });
-  const result = {}; const latestEventByKey = new Map(); events.forEach(event => latestEventByKey.set(progressStorageKey(event.source, event.word), event)); const allKeys = new Set([...base.keys(), ...Object.keys(mergedCounts)]);
+  const result = {}; const eventsByKey = new Map(); events.forEach(event => { const key = progressStorageKey(event.source, event.word); if (!eventsByKey.has(key)) eventsByKey.set(key, []); eventsByKey.get(key).push(event); }); const allKeys = new Set([...base.keys(), ...Object.keys(mergedCounts)]);
   allKeys.forEach(key => {
-    const baseline = base.get(key) || { seen: 0, correct: 0, wrong: 0, skipped: 0 }; const combined = mergedCounts[key] || { seen: 0, correct: 0, wrong: 0, skipped: 0 }; const event = latestEventByKey.get(key); const previous = (candidates.get(key) || []).sort((a, b) => b.seen - a.seen || b.due - a.due || b.last.localeCompare(a.last))[0];
+    const baseline = base.get(key) || { seen: 0, correct: 0, wrong: 0, skipped: 0 }; const combined = mergedCounts[key] || { seen: 0, correct: 0, wrong: 0, skipped: 0 }; const wordEvents = eventsByKey.get(key) || []; const event = wordEvents[wordEvents.length - 1]; const previous = (candidates.get(key) || []).sort((a, b) => b.seen - a.seen || b.due - a.due || b.last.localeCompare(a.last))[0];
     const sourceWord = event ? { source: event.source, word: event.word } : (() => { const parts = String(key).split(":"); const source = isLibraryId(parts[0]) ? parts[0] : ""; return { source, word: source ? parts.slice(1).join(":") : parts.slice(1).join(":") }; })();
-    result[key] = { word: sourceWord.word || previous?.word || "", source: sourceWord.source, seen: baseline.seen + combined.seen, correct: baseline.correct + combined.correct, wrong: baseline.wrong + combined.wrong, skipped: baseline.skipped + combined.skipped, due: event ? event.timestamp + (event.rating === "easy" ? 7 : event.rating === "mid" ? 2 : 0) * 86400000 : previous?.due || 0, last: event ? event.localDay : previous?.last || "", rating: event ? event.rating : previous?.rating || "" };
+    const replayed = wordEvents.length ? replayScheduleFromEvents(wordEvents) : null;
+    const item = { word: sourceWord.word || previous?.word || "", source: sourceWord.source, seen: baseline.seen + combined.seen, correct: baseline.correct + combined.correct, wrong: baseline.wrong + combined.wrong, skipped: baseline.skipped + combined.skipped, due: replayed ? replayed.due : previous?.due || 0, last: replayed ? replayed.last : previous?.last || "", rating: replayed ? replayed.rating : previous?.rating || "" };
+    if (replayed) { item.interval = replayed.interval; item.ease = replayed.ease; item.streak = replayed.streak; }
+    else {
+      if (previous?.interval != null) item.interval = previous.interval;
+      if (previous?.ease != null) item.ease = previous.ease;
+      if (previous?.streak != null) item.streak = previous.streak;
+    }
+    result[key] = item;
   });
   return result;
 }

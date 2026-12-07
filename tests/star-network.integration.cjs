@@ -58,6 +58,18 @@ async function setup(t, { width = 1440, offline = false, prefix = '', failed = '
   if (!failed) await page.waitForFunction(() => document.querySelector('#library-status').textContent.includes('全部词库'));
   return { page, context, url, flags };
 }
+async function openStageMenu(page) {
+  if (!(await page.locator('.stage-menu').evaluate(el => el.open))) await page.locator('.stage-menu summary').click();
+}
+async function openDrawer(page, name) {
+  if (!(await page.evaluate(n => document.body.classList.contains(`${n}-open`), name))) await page.locator(`#${name}-toggle`).click();
+}
+async function closeDrawers(page) {
+  for (const name of ['sidebar', 'inspector', 'header']) {
+    if (await page.evaluate(n => document.body.classList.contains(`${n}-open`), name)) await page.locator(`#${name}-toggle`).click();
+  }
+  if (await page.locator('.stage-menu').evaluate(el => el.open)) await page.locator('.stage-menu summary').click();
+}
 async function seed(page) {
   await page.evaluate(async () => {
     const model = await import('./star-map.mjs'), store = await (await import('./star-map-store.mjs')).openStarMapStore();
@@ -69,7 +81,9 @@ async function seed(page) {
     graph = model.addStarLink(graph, b, c, 'type:antonym', 'link:four');
     const record = await store.read(); await store.commit(record.headRevisionId, () => graph); store.close();
   });
+  await openStageMenu(page);
   await page.locator('#refresh-network').click(); await waitText(page, '#group-count', '3');
+  await closeDrawers(page);
 }
 async function read(page) {
   return page.evaluate(async () => { const store = await (await import('./star-map-store.mjs')).openStarMapStore(); try { return await store.read(); } finally { store.close(); } });
@@ -93,11 +107,13 @@ test('empty map creates concrete links, filters only lines, stable layout and pr
   const line = page.locator('.network-edge').filter({ has: page.locator('.edge-count') });
   await line.focus(); await line.press('Enter');
   assert.equal(await page.locator('.relation-card').count(), 3);
+  await openDrawer(page, 'sidebar');
   await page.locator('#types-none').click();
   assert.equal(await page.locator('.network-node').count(), 3); assert.equal(await page.locator('.network-edge').count(), 0); assert.deepEqual(await slots(page), original);
   await page.locator('[data-type-id="type:synonym"]').check(); assert.equal(await page.locator('.network-edge').count(), 1);
   assert.equal(await page.locator('.edge-count').textContent(), '2');
   await page.locator('.group-row[data-group-id="group:vigorous"]').click();
+  await closeDrawers(page);
   assert.equal(await page.locator('.node-member').count(), 0);
   await page.locator('[data-toggle-group="group:vigorous"]').focus(); await page.locator('[data-toggle-group="group:vigorous"]').press('Enter');
   assert.equal(await page.locator('.node-member').count(), 2);
@@ -110,24 +126,31 @@ test('empty map creates concrete links, filters only lines, stable layout and pr
 
 test('type editing, single-link deletion, isolation, removal and undo persist exact identities', { timeout: 60000 }, async t => {
   const { page } = await setup(t); await seed(page);
+  await openDrawer(page, 'sidebar');
   await page.locator('.group-row[data-group-id="group:energetic"]').click();
   const before = await read(page), original = await slots(page);
+  await openDrawer(page, 'inspector');
   const card = page.locator('[data-link-id="link:one"]');
   // A duplicate type change fails and leaves every concrete relation untouched.
   await card.locator('select').selectOption('type:antonym'); await card.getByRole('button', { name: '保存类型' }).click();
   await waitText(page, '#network-status', '已存在'); assert.deepEqual((await read(page)).graph, before.graph);
+  await openDrawer(page, 'sidebar');
   await page.locator('.type-manager summary').click();
   await page.locator('[data-rename-type="type:synonym"]').fill('语义相近'); await page.locator('[data-rename-type="type:synonym"]').press('Enter');
   await waitText(page, '#network-status', '类型改名已保存'); assert.deepEqual((await read(page)).graph.links, before.graph.links);
+  await openDrawer(page, 'inspector');
   const one = page.locator('[data-link-id="link:four"]');
   await one.locator('select').selectOption('type:synonym'); await one.getByRole('button', { name: '保存类型' }).click();
   await waitText(page, '#network-status', '修改链接类型已保存'); assert.equal((await read(page)).graph.links.find(link => link.id === 'link:four').typeId, 'type:synonym');
   page.once('dialog', dialog => dialog.accept()); await page.locator('[data-delete-link="link:four"]').click();
   await waitText(page, '#network-status', '删除链接已保存'); assert.equal((await read(page)).graph.links.length, 3); assert.equal((await read(page)).graph.groups.length, 3);
+  await openDrawer(page, 'sidebar');
   await page.locator('.group-row[data-group-id="group:quiet"]').click();
+  await openDrawer(page, 'inspector');
   assert.equal(await page.locator('[data-remove-group="group:quiet"]').isDisabled(), false);
   page.once('dialog', dialog => dialog.accept()); await page.locator('[data-remove-group="group:quiet"]').click();
   await waitText(page, '#network-status', '移除孤立群已保存'); assert.equal((await read(page)).graph.groups.length, 2);
+  await closeDrawers(page); await openStageMenu(page);
   await page.locator('#undo-network').click(); await waitText(page, '#network-status', '撤销“移除孤立群”已保存');
   assert.equal((await read(page)).graph.groups.length, 3); assert.deepEqual(await slots(page), original);
   await page.locator('#undo-network').click(); await waitText(page, '#network-status', '撤销“删除链接”已保存');
@@ -169,7 +192,9 @@ test('mobile touch pan, pinch, blank double-tap and node tap have no overflow', 
   assert.notEqual(await matrix(), pinch);
   const scaleOf = value => Number(value.match(/scale\(([^)]+)\)/)[1]);
   assert.ok(Math.abs(scaleOf(await matrix()) - Math.min(3, scaleOf(pinch) * 1.5)) < .001);
+  await openStageMenu(page);
   await page.locator('#fit-network').click();
+  await closeDrawers(page);
   await page.locator('[data-node-body="group:vigorous"]').tap();
   assert.equal(await page.locator('.network-node.selected').count(), 1); assert.equal(await page.locator('.node-member').count(), 0);
   await page.locator('[data-toggle-group="group:vigorous"]').tap();
@@ -187,6 +212,7 @@ test('flat page opens offline at canonical, query and clean URLs under a deploym
     await page.goto(url + route); await waitText(page, '#group-count', '3');
     assert.match(await page.title(), /单词星网/); assert.equal(await page.locator('#word').count(), 0);
     await page.waitForFunction(() => document.querySelector('#library-status').textContent.includes('全部词库'));
+    await openDrawer(page, 'sidebar');
     await page.locator('.group-row[data-group-id="group:quiet"]').click();
     assert.equal(await page.locator('.relation-card').count(), 1);
   }
@@ -194,7 +220,9 @@ test('flat page opens offline at canonical, query and clean URLs under a deploym
 
 test('learning and flat pages share edits; stale writes and transaction failures preserve data', { timeout: 60000 }, async t => {
   const { page, context, url } = await setup(t); await seed(page);
+  await openDrawer(page, 'sidebar');
   await page.locator('.group-row[data-group-id="group:energetic"]').click();
+  await openDrawer(page, 'inspector');
   const before = await read(page);
   await page.evaluate(() => {
     window.originalPut = IDBObjectStore.prototype.put;
@@ -214,44 +242,51 @@ test('learning and flat pages share edits; stale writes and transaction failures
   // The first page still has its old head; automatic visibility refresh is not required for safety.
   page.once('dialog', dialog => dialog.accept()); await page.locator('[data-delete-link="link:four"]').click();
   await waitText(page, '#network-status', '其他页面更新'); assert.deepEqual(await read(page), updated);
+  await closeDrawers(page); await openStageMenu(page);
   await page.locator('#refresh-network').click(); await waitText(page, '#link-count', '5');
   assert.ok((await read(page)).graph.types.some(type => type.name === '跨页关系'));
 });
 
 test('undo retains unrelated edits and refuses conflicts with later modifications', { timeout: 60000 }, async t => {
   const { page } = await setup(t); await seed(page);
+  await openDrawer(page, 'sidebar');
   await page.locator('.group-row[data-group-id="group:energetic"]').click();
+  await openDrawer(page, 'inspector');
   page.once('dialog', dialog => dialog.accept()); await page.locator('[data-delete-link="link:four"]').click(); await waitText(page, '#network-status', '删除链接已保存');
   await page.evaluate(async () => {
     const store = await (await import('./star-map-store.mjs')).openStarMapStore(), model = await import('./star-map.mjs'), current = await store.read();
     await store.commit(current.headRevisionId, graph => model.addStarType(graph, '另一页新增', 'type:unrelated')); store.close();
   });
+  await closeDrawers(page); await openStageMenu(page);
   await page.locator('#undo-network').click(); await waitText(page, '#network-status', '撤销“删除链接”已保存');
   let saved = await read(page); assert.ok(saved.graph.types.some(type => type.id === 'type:unrelated')); assert.ok(saved.graph.links.some(link => link.id === 'link:four'));
   // Remove it again, then another page creates an equivalent relation with a new ID.
+  await closeDrawers(page); await openDrawer(page, 'inspector');
   page.once('dialog', dialog => dialog.accept()); await page.locator('[data-delete-link="link:four"]').click(); await waitText(page, '#network-status', '删除链接已保存');
   await page.evaluate(async () => {
     const store = await (await import('./star-map-store.mjs')).openStarMapStore(), model = await import('./star-map.mjs'), current = await store.read();
     await store.commit(current.headRevisionId, graph => model.addStarLink(graph, { source: 'toefl', word: 'energetic' }, { source: 'sat', word: 'quiet' }, 'type:antonym', 'link:replacement')); store.close();
   });
-  saved = await read(page); await page.locator('#undo-network').click(); await waitText(page, '#network-status', '不能撤销'); assert.deepEqual(await read(page), saved);
+  saved = await read(page); await closeDrawers(page); await openStageMenu(page); await page.locator('#undo-network').click(); await waitText(page, '#network-status', '不能撤销'); assert.deepEqual(await read(page), saved);
 });
 
 test('unavailable sources retain historical members and unfinished recovery blocks all graph edits', { timeout: 60000 }, async t => {
   const { page, flags } = await setup(t); await seed(page); flags.failed = 'postgrad';
-  await page.reload(); await waitText(page, '#library-status', '考研'); await page.locator('.group-row[data-group-id="group:vigorous"]').click();
+  await page.reload(); await waitText(page, '#library-status', '考研'); await openDrawer(page, 'sidebar'); await page.locator('.group-row[data-group-id="group:vigorous"]').click();
+  await openDrawer(page, 'inspector');
   await waitText(page, '[data-member="entry:postgrad:vigorous"]', '历史快照');
   const before = await read(page); assert.equal(before.graph.links.length, 4);
   await page.evaluate(() => localStorage.setItem('elp-star-private-journal-v1', '{incomplete'));
   page.once('dialog', dialog => dialog.accept()); await page.locator('[data-delete-link="link:one"]').click();
   await waitText(page, '#network-status', '返回学习页'); assert.deepEqual(await read(page), before);
   await page.evaluate(() => localStorage.removeItem('elp-star-private-journal-v1'));
-  flags.failed = ''; await page.locator('#retry-vocabulary').click(); await waitText(page, '#library-status', '全部词库');
+  flags.failed = ''; await openDrawer(page, 'sidebar'); await page.locator('#retry-vocabulary').click(); await waitText(page, '#library-status', '全部词库');
   assert.equal((await read(page)).graph.links.length, 4);
 });
 
 test('new types follow all-selected state and multi-selection does not change layout', { timeout: 60000 }, async t => {
   const { page } = await setup(t); await seed(page); const original = await slots(page);
+  await openDrawer(page, 'sidebar');
   await page.locator('.type-manager summary').click();
   await page.locator('#new-type-name').fill('全选后新增'); await page.locator('#new-type-form button').click(); await waitText(page, '#network-status', '添加类型已保存');
   const type1 = (await read(page)).graph.types.find(type => type.name === '全选后新增'); assert.equal(await page.locator(`[data-type-id="${type1.id}"]`).isChecked(), true);
@@ -259,6 +294,7 @@ test('new types follow all-selected state and multi-selection does not change la
   await page.locator('#new-type-name').fill('全不选后新增'); await page.locator('#new-type-form button').click(); await waitText(page, '#type-filters', '全不选后新增');
   const type2 = (await read(page)).graph.types.find(type => type.name === '全不选后新增'); assert.equal(await page.locator(`[data-type-id="${type2.id}"]`).isChecked(), false);
   await page.locator('.group-row[data-group-id="group:vigorous"]').click(); await page.locator('.group-row[data-group-id="group:energetic"]').click();
+  await closeDrawers(page);
   assert.equal(await page.locator('.network-node.selected').count(), 2); assert.equal(await page.locator('.node-member').count(), 0);
   for(const id of ['vigorous','energetic']) { await page.locator(`[data-toggle-group="group:${id}"]`).focus(); await page.locator(`[data-toggle-group="group:${id}"]`).press('Enter'); }
   assert.equal(await page.locator('.node-member').count(), 3);
@@ -266,7 +302,7 @@ test('new types follow all-selected state and multi-selection does not change la
   await page.locator('[data-toggle-group="group:vigorous"]').focus(); await page.locator('[data-toggle-group="group:vigorous"]').press('Enter');
   assert.equal(await page.locator('.network-node.selected').count(), 2); assert.equal(await page.locator('.node-member').count(), 1);
   assert.deepEqual(await slots(page), original);
-  if (process.env.STAR_SCREENSHOT_DIR) { await page.locator('#types-all').click(); await page.locator('#fit-network').click(); await page.screenshot({ path: path.join(process.env.STAR_SCREENSHOT_DIR, 'star-network-desktop.png'), fullPage: true }); }
+  if (process.env.STAR_SCREENSHOT_DIR) { await openDrawer(page, 'sidebar'); await page.locator('#types-all').click(); await closeDrawers(page); await openStageMenu(page); await page.locator('#fit-network').click(); await closeDrawers(page); await page.screenshot({ path: path.join(process.env.STAR_SCREENSHOT_DIR, 'star-network-desktop.png'), fullPage: true }); }
 });
 
 test('v1 database upgrade retains graph history and adds separate views without touching facts', { timeout: 60000 }, async t => {

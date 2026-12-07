@@ -1,26 +1,116 @@
 import { universeFocus } from "./star-universe-layout.mjs";
 import { LIBRARIES } from "./vocabulary.mjs";
 
+function createGlowTexture(THREE) {
+  const size = 64;
+  const offscreen = document.createElement("canvas");
+  offscreen.width = size;
+  offscreen.height = size;
+  const ctx = offscreen.getContext("2d");
+  if (!ctx) return null;
+  const half = size / 2;
+  const gradient = ctx.createRadialGradient(half, half, 1, half, half, half);
+  gradient.addColorStop(0, "rgba(255, 255, 255, 0.95)");
+  gradient.addColorStop(0.28, "rgba(255, 255, 255, 0.42)");
+  gradient.addColorStop(0.62, "rgba(255, 255, 255, 0.10)");
+  gradient.addColorStop(1, "rgba(255, 255, 255, 0)");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, size, size);
+  const texture = new THREE.CanvasTexture(offscreen);
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function createAmbientStarfield(THREE, count = 320) {
+  const positions = new Float32Array(count * 3);
+  const colors = new Float32Array(count * 3);
+  const palette = [
+    new THREE.Color("#a8d6e6"),
+    new THREE.Color("#cbe8dd"),
+    new THREE.Color("#e8dfc8"),
+    new THREE.Color("#8ab4c9")
+  ];
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < count; i += 1) {
+    const t = (i + 0.5) / count;
+    const y = 1 - 2 * t;
+    const radial = Math.sqrt(Math.max(0, 1 - y * y));
+    const theta = goldenAngle * i;
+    const radius = 155 + ((i * 53) % 165);
+    positions[i * 3] = Math.cos(theta) * radial * radius;
+    positions[i * 3 + 1] = y * radius;
+    positions[i * 3 + 2] = Math.sin(theta) * radial * radius;
+    const c = palette[i % palette.length];
+    colors[i * 3] = c.r;
+    colors[i * 3 + 1] = c.g;
+    colors[i * 3 + 2] = c.b;
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  const material = new THREE.PointsMaterial({
+    size: 1.35,
+    sizeAttenuation: true,
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false
+  });
+  const points = new THREE.Points(geometry, material);
+  points.frustumCulled = false;
+  return { points, geometry, material };
+}
+
 async function createStarUniverse({ canvas, labels, stage, onSelect, onToggle, onMember, onPair, onFailure, onAutoRotate }) {
   const [THREE, { OrbitControls }] = await Promise.all([import("three"), import("three/addons/controls/OrbitControls.js")]);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
-  const scene = new THREE.Scene(); scene.background = new THREE.Color("#0c2530");
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color("#091d26");
+  scene.fog = new THREE.FogExp2("#091d26", 0.0022);
+  const ambientField = createAmbientStarfield(THREE, 320);
+  scene.add(ambientField.points);
+
   const camera = new THREE.PerspectiveCamera(45, 1, .08, 1400);
   camera.position.set(0, 10, 56);
   const controls = new OrbitControls(camera, canvas);
   controls.minDistance = 2; controls.maxDistance = 350; controls.autoRotateSpeed = .45; controls.enablePan = true;
   controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
-  const nodeGeometry = new THREE.SphereGeometry(.23, 16, 10), memberGeometry = new THREE.SphereGeometry(.12, 12, 8);
+
+  const nodeGeometry = new THREE.SphereGeometry(.23, 18, 12), memberGeometry = new THREE.SphereGeometry(.12, 12, 8);
   const meshes = new Map(), members = new Map();
-  const baseMaterial = new THREE.MeshBasicMaterial({ color: "#92a9b2" }), selectedMaterial = new THREE.MeshBasicMaterial({ color: "#a5f2ce" });
-  const neighborMaterial = new THREE.MeshBasicMaterial({ color: "#87c5b4" }), memberMaterial = new THREE.MeshBasicMaterial({ color: "#b3cddd" });
-  const memberLineMaterial = new THREE.LineBasicMaterial({ color: "#8ba8b3", transparent: true, opacity: .24, depthWrite: false });
+  const baseMaterial = new THREE.MeshBasicMaterial({ color: "#95b2be" });
+  const selectedMaterial = new THREE.MeshBasicMaterial({ color: "#b6f7da" });
+  const neighborMaterial = new THREE.MeshBasicMaterial({ color: "#8bd0bc" });
+  const memberMaterial = new THREE.MeshBasicMaterial({ color: "#bdd7e5" });
+  const memberLineMaterial = new THREE.LineBasicMaterial({ color: "#8ba8b3", transparent: true, opacity: .28, depthWrite: false });
+
+  const glowTexture = createGlowTexture(THREE);
+  const haloMaterials = glowTexture ? {
+    base: new THREE.SpriteMaterial({ map: glowTexture, color: "#7aa6b8", transparent: true, opacity: .38, depthWrite: false, blending: THREE.AdditiveBlending }),
+    neighbor: new THREE.SpriteMaterial({ map: glowTexture, color: "#84d2be", transparent: true, opacity: .62, depthWrite: false, blending: THREE.AdditiveBlending }),
+    selected: new THREE.SpriteMaterial({ map: glowTexture, color: "#a5f2ce", transparent: true, opacity: .88, depthWrite: false, blending: THREE.AdditiveBlending })
+  } : null;
+
+  const edgeMaterialPool = new Map();
+  function edgeMaterialFor(color, highlighted) {
+    const key = `${color}|${highlighted ? 1 : 0}`;
+    let material = edgeMaterialPool.get(key);
+    if (!material) {
+      material = new THREE.LineBasicMaterial({ color, transparent: true, opacity: highlighted ? .92 : .24, depthWrite: false });
+      edgeMaterialPool.set(key, material);
+    }
+    return material;
+  }
+
   const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2(), projection = new THREE.Vector3();
+  const tmpRight = new THREE.Vector3(), tmpUp = new THREE.Vector3(), tmpDir = new THREE.Vector3(), tmpDelta = new THREE.Vector3(), tmpMid = new THREE.Vector3(), tmpStart = new THREE.Vector3(), tmpEnd = new THREE.Vector3();
   raycaster.params.Line.threshold = .2;
-  let graphId = null, graph = null, focus = null, selected = new Set(), expanded = new Set(), edges = [], activePair = null;
+
+  let graphId = null, graph = null, entryById = new Map(), focus = null, selected = new Set(), expanded = new Set(), edges = [], activePair = null;
   let active = false, disposed = false, lost = false, frameId = 0, modelTween = null, cameraTween = null, beforeFocus = null, focusKey = "", selectionKey = "";
   let previousTime = 0, changingCamera = false, automatic = false, hasPose = false;
+  let stageWidth = 1, stageHeight = 1;
   const pointers = new Map(); let dragged = false, pinch = false;
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const vec = value => new THREE.Vector3().fromArray(value);
@@ -32,20 +122,33 @@ async function createStarUniverse({ canvas, labels, stage, onSelect, onToggle, o
     const button = document.createElement("button"); button.type = "button"; button.className = className; button.textContent = name;
     button.addEventListener("click", event => { event.stopPropagation(); action(); }); return button;
   };
+  function ensureMeasuredWidths() {
+    for (const node of meshes.values()) {
+      if (node.measuredWidth == null && !node.label.hidden) {
+        const w = node.label.offsetWidth;
+        if (w > 0) node.measuredWidth = w;
+      }
+    }
+    for (const node of members.values()) {
+      if (node.measuredWidth == null && !node.label.hidden) {
+        const w = node.label.offsetWidth;
+        if (w > 0) node.measuredWidth = w;
+      }
+    }
+  }
   function clearEdges() {
-    for (const edge of edges) { scene.remove(edge.line); edge.line.geometry.dispose(); edge.line.material.dispose(); edge.label?.remove(); }
+    for (const edge of edges) { scene.remove(edge.line); edge.line.geometry.dispose(); edge.label?.remove(); }
     edges = [];
   }
   function endpoint(entryId) {
-    const entry = graph.entries.find(item => item.id === entryId);
+    const entry = entryById.get(entryId);
     return expanded.has(entry.groupId) ? members.get(entryId).mesh.position : meshes.get(entry.groupId).mesh.position;
   }
   function addEdge(fromId, toId, linkIds, typeId, color) {
-    const a = graph.entries.find(entry => entry.id === fromId), b = graph.entries.find(entry => entry.id === toId), pair = pairId(a.groupId, b.groupId);
+    const a = entryById.get(fromId), b = entryById.get(toId), pair = pairId(a.groupId, b.groupId);
     const highlighted = linkIds.some(id => focus.highlighted.includes(id)) || activePair === pair;
     const geometry = new THREE.BufferGeometry(); geometry.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(6), 3));
-    const material = new THREE.LineBasicMaterial({ color, transparent: true, opacity: highlighted ? .9 : .2, depthWrite: false });
-    const line = new THREE.Line(geometry, material); line.userData = { pair, linkIds };
+    const line = new THREE.Line(geometry, edgeMaterialFor(color, highlighted)); line.userData = { pair, linkIds };
     line.frustumCulled = false; scene.add(line);
     let label = null;
     if (linkIds.length > 1) {
@@ -57,23 +160,39 @@ async function createStarUniverse({ canvas, labels, stage, onSelect, onToggle, o
   function setData(state) {
     if (disposed || lost) return;
     const newGraph = graphId !== state.graphId, oldHasSelection = selected.size > 0;
-    graphId = state.graphId; graph = state.graph; selected = new Set(state.selected); expanded = new Set(state.expanded); activePair = state.activePair;
+    graphId = state.graphId; graph = state.graph; entryById = new Map(graph.entries.map(entry => [entry.id, entry]));
+    selected = new Set(state.selected); expanded = new Set(state.expanded); activePair = state.activePair;
     focus = universeFocus(graph, state.visibleLinks, state.selected, state.basePositions);
     if (newGraph) { beforeFocus = null; hasPose = false; modelTween = null; cameraTween = null; focusKey = ""; selectionKey = ""; }
     const ids = new Set(graph.groups.map(group => group.id));
     for (const [id, node] of meshes) if (!ids.has(id)) { scene.remove(node.mesh); node.label.remove(); meshes.delete(id); }
+    const neighborSet = new Set(focus.neighbors);
     for (const group of graph.groups) {
       if (!meshes.has(group.id)) {
-        const mesh = new THREE.Mesh(nodeGeometry, baseMaterial); mesh.position.fromArray(focus.base[group.id]); mesh.userData = { groupId: group.id }; scene.add(mesh);
+        const mesh = new THREE.Mesh(nodeGeometry, baseMaterial); mesh.position.fromArray(focus.base[group.id]); mesh.userData = { groupId: group.id };
+        let halo = null;
+        if (haloMaterials) {
+          halo = new THREE.Sprite(haloMaterials.base);
+          halo.scale.setScalar(1.35);
+          mesh.add(halo);
+        }
+        scene.add(mesh);
         const label = document.createElement("div"); label.className = "universe-group-label"; label.dataset.universeGroup = group.id;
         const name = textButton(group.word, "universe-word", () => onSelect(group.id)); name.title = group.word;
         const toggle = textButton("＋", "universe-toggle", () => onToggle(group.id));
-        label.append(name, toggle); labels.append(label); meshes.set(group.id, { mesh, label, name, toggle });
+        label.append(name, toggle); labels.append(label);
+        meshes.set(group.id, { mesh, halo, label, name, toggle, measuredWidth: null });
       }
-      const node = meshes.get(group.id), picked = selected.has(group.id), related = focus.neighbors.includes(group.id);
+      const node = meshes.get(group.id), picked = selected.has(group.id), related = neighborSet.has(group.id);
       node.mesh.material = picked ? selectedMaterial : related ? neighborMaterial : baseMaterial;
-      node.mesh.scale.setScalar(picked ? 1.6 : related ? 1.12 : 1);
-      node.label.classList.toggle("is-selected", picked); node.name.textContent = group.word; node.name.setAttribute("aria-pressed", String(picked));
+      node.mesh.scale.setScalar(picked ? 1.6 : related ? 1.15 : 1);
+      if (node.halo && haloMaterials) {
+        node.halo.material = picked ? haloMaterials.selected : related ? haloMaterials.neighbor : haloMaterials.base;
+        node.halo.scale.setScalar(picked ? 1.85 : related ? 1.5 : 1.25);
+      }
+      node.label.classList.toggle("is-selected", picked);
+      if (node.name.textContent !== group.word) { node.name.textContent = group.word; node.measuredWidth = null; }
+      node.name.setAttribute("aria-pressed", String(picked));
       node.toggle.textContent = expanded.has(group.id) ? "−" : "＋"; node.toggle.setAttribute("aria-label", `${expanded.has(group.id) ? "收起" : "展开"}${group.word}的成员`); node.toggle.setAttribute("aria-expanded", String(expanded.has(group.id)));
     }
     for (const member of members.values()) { scene.remove(member.mesh, member.stem); member.stem.geometry.dispose(); member.label.remove(); } members.clear();
@@ -86,13 +205,13 @@ async function createStarUniverse({ canvas, labels, stage, onSelect, onToggle, o
         label.dataset.universeEntry = entry.id; label.title = `${entry.snapshot.word} · ${LIBRARIES[entry.source].label}：` + entry.snapshot.translations.map(item => `${item.type} ${item.translation}`.trim()).join("；"); labels.append(label);
         const stemGeometry = new THREE.BufferGeometry(); stemGeometry.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(6), 3));
         const stem = new THREE.Line(stemGeometry, memberLineMaterial); stem.frustumCulled = false; scene.add(stem);
-        members.set(entry.id, { mesh, label, stem, groupId: group.id, index, count: entries.length });
+        members.set(entry.id, { mesh, label, stem, groupId: group.id, index, count: entries.length, measuredWidth: null });
       });
     }
     clearEdges();
-    const entries = new Map(graph.entries.map(entry => [entry.id, entry])), grouped = new Map();
+    const grouped = new Map();
     for (const link of state.visibleLinks) {
-      const a = entries.get(link.fromId).groupId, b = entries.get(link.toId).groupId, key = pairId(a, b);
+      const a = entryById.get(link.fromId).groupId, b = entryById.get(link.toId).groupId, key = pairId(a, b);
       if (!expanded.has(a) && !expanded.has(b)) {
         if (!grouped.has(key)) grouped.set(key, []); grouped.get(key).push(link);
       } else addEdge(link.fromId, link.toId, [link.id], link.typeId, state.colorFor(link.typeId));
@@ -112,7 +231,7 @@ async function createStarUniverse({ canvas, labels, stage, onSelect, onToggle, o
     canvas.dataset.groups = String(meshes.size); canvas.dataset.members = String(members.size); canvas.dataset.edges = String(edges.length);
     canvas.dataset.pending = "true";
     canvas.dataset.animating = String(!!modelTween || !!cameraTween);
-    canvas.dataset.edgeEndpoints = JSON.stringify(edges.map(edge => ({ from: edge.fromId, to: edge.toId, fromExpanded: expanded.has(graph.entries.find(entry => entry.id === edge.fromId).groupId), toExpanded: expanded.has(graph.entries.find(entry => entry.id === edge.toId).groupId) })));
+    canvas.dataset.edgeEndpoints = JSON.stringify(edges.map(edge => ({ from: edge.fromId, to: edge.toId, fromExpanded: expanded.has(entryById.get(edge.fromId).groupId), toExpanded: expanded.has(entryById.get(edge.toId).groupId) })));
     canvas.dataset.selected = JSON.stringify(focus.selected); canvas.dataset.neighbors = JSON.stringify(focus.neighbors); canvas.dataset.highlighted = JSON.stringify(focus.highlighted);
     queue();
   }
@@ -145,28 +264,36 @@ async function createStarUniverse({ canvas, labels, stage, onSelect, onToggle, o
   function updateWorld(now) {
     if (modelTween) {
       const progress = modelTween.duration ? Math.min(1, (now - modelTween.start) / modelTween.duration) : 1, alpha = smooth(progress);
-      for (const [id, node] of meshes) node.mesh.position.copy(vec(modelTween.starts[id] || focus.base[id])).lerp(vec(modelTween.ends[id]), alpha);
+      for (const [id, node] of meshes) {
+        tmpStart.fromArray(modelTween.starts[id] || focus.base[id]);
+        tmpEnd.fromArray(modelTween.ends[id]);
+        node.mesh.position.copy(tmpStart).lerp(tmpEnd, alpha);
+      }
       if (progress === 1) modelTween = null;
     }
-    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion), up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
-    const pixelHeight = Math.max(1, stage.clientHeight), pixelWidth = Math.max(1, stage.clientWidth);
+    tmpRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
+    tmpUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+    camera.getWorldDirection(tmpDir);
+    const pixelHeight = stageHeight, pixelWidth = stageWidth;
     const occupied = [];
     for (const parent of meshes.values()) {
-      const projected = parent.mesh.position.clone().project(camera);
-      if (projected.z < -1 || projected.z > 1) continue;
-      const x = (projected.x + 1) * pixelWidth / 2, y = (1 - projected.y) * pixelHeight / 2;
-      occupied.push({ x: x + 8, y: y - 18, w: Math.max(70, parent.label.offsetWidth || 100) + 10, h: 36 });
+      projection.copy(parent.mesh.position).project(camera);
+      if (projection.z < -1 || projection.z > 1) continue;
+      const x = (projection.x + 1) * pixelWidth / 2, y = (1 - projection.y) * pixelHeight / 2;
+      occupied.push({ x: x + 8, y: y - 18, w: Math.max(70, parent.measuredWidth || 100) + 10, h: 36 });
     }
     // Sources are compact, but must never cover another selected word or its + button.
     const intersects = (a, b) => a.x < b.x + b.w + 5 && a.x + a.w + 5 > b.x && a.y < b.y + b.h + 5 && a.y + a.h + 5 > b.y;
     const byGroup = new Map();
     for (const member of members.values()) { if (!byGroup.has(member.groupId)) byGroup.set(member.groupId, []); byGroup.get(member.groupId).push(member); }
     for (const [groupId, rows] of byGroup) {
-      const parent = meshes.get(groupId), projected = parent.mesh.position.clone().project(camera);
-      const sx = (projected.x + 1) * pixelWidth / 2, sy = (1 - projected.y) * pixelHeight / 2;
-      const depth = Math.max(.1, parent.mesh.position.clone().sub(camera.position).dot(camera.getWorldDirection(new THREE.Vector3())));
+      const parent = meshes.get(groupId);
+      projection.copy(parent.mesh.position).project(camera);
+      const sx = (projection.x + 1) * pixelWidth / 2, sy = (1 - projection.y) * pixelHeight / 2;
+      const depth = Math.max(.1, tmpDelta.copy(parent.mesh.position).sub(camera.position).dot(tmpDir));
       const pixelToWorld = 2 * depth * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / pixelHeight;
-      const labelWidth = Math.max(70, parent.label.offsetWidth || 100), sourceWidth = Math.max(54, ...rows.map(row => row.label.offsetWidth || 60));
+      const labelWidth = Math.max(70, parent.measuredWidth || 100);
+      const sourceWidth = Math.max(54, ...rows.map(row => row.measuredWidth || 60));
       const step = 34, totalHeight = rows.length * step;
       const candidates = [
         { x: sx + 12 + labelWidth + 14, y: sy - totalHeight / 2 },
@@ -178,10 +305,11 @@ async function createStarUniverse({ canvas, labels, stage, onSelect, onToggle, o
       const score = rect => overflow(rect) * 20 + occupied.reduce((sum, other) => sum + (intersects(rect, other) ? 10000 : 0), 0) + Math.hypot(rect.x - sx, rect.y + rect.h / 2 - sy);
       const boxes = candidates.map(point => ({ ...point, w: sourceWidth + 12, h: totalHeight }));
       boxes.sort((a, b) => score(a) - score(b));
-      const box = boxes[0]; box.x = Math.max(4, Math.min(pixelWidth - box.w - 4, box.x)); box.y = Math.max(4, Math.min(pixelHeight - box.h - 4, box.y)); occupied.push(box);
+      const edgePad = pixelWidth < 640 ? 58 : 12;
+      const box = boxes[0]; box.x = Math.max(edgePad, Math.min(pixelWidth - box.w - edgePad, box.x)); box.y = Math.max(24, Math.min(pixelHeight - box.h - 24, box.y)); occupied.push(box);
       rows.forEach((node, index) => {
         const shiftX = box.x - sx - 7, shiftY = box.y - sy + index * step + step / 2;
-        node.mesh.position.copy(parent.mesh.position).addScaledVector(right, shiftX * pixelToWorld).addScaledVector(up, -shiftY * pixelToWorld);
+        node.mesh.position.copy(parent.mesh.position).addScaledVector(tmpRight, shiftX * pixelToWorld).addScaledVector(tmpUp, -shiftY * pixelToWorld);
         node.mesh.scale.setScalar(Math.max(.25, Math.min(4, 3.2 * pixelToWorld / .12)));
         const attribute = node.stem.geometry.getAttribute("position");
         attribute.setXYZ(0, parent.mesh.position.x, parent.mesh.position.y, parent.mesh.position.z);
@@ -205,25 +333,29 @@ async function createStarUniverse({ canvas, labels, stage, onSelect, onToggle, o
     return { x, y, visible, depth: projection.z };
   }
   function renderLabels() {
-    const width = stage.clientWidth, height = stage.clientHeight, candidates = [];
+    const width = stageWidth, height = stageHeight, candidates = [];
+    const neighborSet = new Set(focus.neighbors);
     for (const [id, node] of meshes) {
       const screen = positionLabel(node.label, node.mesh.position, width, height);
       node.label.dataset.worldPosition = JSON.stringify(node.mesh.position.toArray());
       node.label.dataset.basePosition = JSON.stringify(focus.base[id]);
       node.label.dataset.targetPosition = JSON.stringify(focus.positions[id]);
-      node.label.dataset.focusRole = selected.has(id) ? "selected" : focus.neighbors.includes(id) ? "neighbor" : "background";
-      if (screen.visible) candidates.push({ ...screen, node, id });
+      node.label.dataset.focusRole = selected.has(id) ? "selected" : neighborSet.has(id) ? "neighbor" : "background";
+      if (screen.visible) candidates.push({ ...screen, node, id, priority: selected.has(id) ? 2 : neighborSet.has(id) ? 1 : 0 });
     }
-    // Labels may yield to nearer or selected labels; stars remain rendered and searchable.
+    // Labels yield using cached widths (no layout thrashing inside rAF); selected & neighbors take priority.
     const rectangles = [];
-    candidates.sort((a, b) => Number(selected.has(b.id)) - Number(selected.has(a.id)) || a.depth - b.depth).forEach(item => {
-      const rect = { x: item.x + 12, y: item.y - 16, w: Math.min(200, item.node.label.offsetWidth || 120), h: 32 };
+    candidates.sort((a, b) => b.priority - a.priority || a.depth - b.depth).forEach(item => {
+      const rect = { x: item.x + 12, y: item.y - 16, w: Math.min(200, item.node.measuredWidth || 120), h: 32 };
       const overlaps = rectangles.some(other => rect.x < other.x + other.w + 7 && rect.x + rect.w + 7 > other.x && rect.y < other.y + other.h + 5 && rect.y + rect.h + 5 > other.y);
       if (overlaps && !selected.has(item.id)) item.node.label.hidden = true;
       else rectangles.push(rect);
     });
     for (const node of members.values()) positionLabel(node.label, node.mesh.position, width, height);
-    for (const edge of edges) if (edge.label) positionLabel(edge.label, endpoint(edge.fromId).clone().add(endpoint(edge.toId)).multiplyScalar(.5), width, height);
+    for (const edge of edges) if (edge.label) {
+      tmpMid.copy(endpoint(edge.fromId)).add(endpoint(edge.toId)).multiplyScalar(.5);
+      positionLabel(edge.label, tmpMid, width, height);
+    }
   }
   function tick(now) {
     frameId = 0; if (!active || disposed || lost || document.hidden) return;
@@ -234,24 +366,30 @@ async function createStarUniverse({ canvas, labels, stage, onSelect, onToggle, o
       if (progress === 1) cameraTween = null;
     }
     changingCamera = true; controls.update(Math.min(.1, previousTime ? (now - previousTime) / 1000 : .016)); changingCamera = false; previousTime = now;
-    if (graph) updateWorld(now);
-    renderer.render(scene, camera); if (graph) renderLabels();
+    if (graph) {
+      ensureMeasuredWidths();
+      updateWorld(now);
+    }
+    renderer.render(scene, camera);
+    if (graph) renderLabels();
     canvas.dataset.pose = JSON.stringify({ position: camera.position.toArray(), target: controls.target.toArray() });
     canvas.dataset.pending = "false"; canvas.dataset.animating = String(!!modelTween || !!cameraTween); canvas.dataset.frames = String(Number(canvas.dataset.frames || 0) + 1);
     canvas.dataset.distance = String(camera.position.distanceTo(controls.target));
     if (modelTween || cameraTween || automatic) queue();
   }
   function resize() {
-    const width = Math.max(1, stage.clientWidth), height = Math.max(1, stage.clientHeight);
-    camera.aspect = width / height; camera.updateProjectionMatrix(); renderer.setSize(width, height, false); queue();
+    stageWidth = Math.max(1, stage.clientWidth); stageHeight = Math.max(1, stage.clientHeight);
+    for (const node of meshes.values()) node.measuredWidth = null;
+    for (const node of members.values()) node.measuredWidth = null;
+    camera.aspect = stageWidth / stageHeight; camera.updateProjectionMatrix(); renderer.setSize(stageWidth, stageHeight, false); queue();
   }
   function pick(event) {
     const rect = canvas.getBoundingClientRect();
     pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, -(event.clientY - rect.top) / rect.height * 2 + 1);
     raycaster.setFromCamera(pointer, camera);
-    const hit = raycaster.intersectObjects([...meshes.values(), ...members.values()].map(node => node.mesh))[0];
+    const hit = raycaster.intersectObjects([...meshes.values(), ...members.values()].map(node => node.mesh), false)[0];
     if (hit) return hit.object.userData;
-    const line = raycaster.intersectObjects(edges.map(edge => edge.line))[0];
+    const line = raycaster.intersectObjects(edges.map(edge => edge.line), false)[0];
     return line?.object.userData || null;
   }
   function stopAutomatic() { automatic = false; controls.autoRotate = false; onAutoRotate(false); }
@@ -274,7 +412,6 @@ async function createStarUniverse({ canvas, labels, stage, onSelect, onToggle, o
     if (hit?.entryId) { onMember(hit.entryId); }
     else if (hit?.groupId) { onSelect(hit.groupId); }
     else if (hit?.pair) { onPair(hit.pair); }
-
   };
   const pointerCancel = event => { pointers.delete(event.pointerId); dragged = true; };
   const keyDown = event => {
@@ -311,8 +448,13 @@ async function createStarUniverse({ canvas, labels, stage, onSelect, onToggle, o
   canvas.dataset.state = "ready";
   function dispose() {
     setActive(false); disposed = true; observer.disconnect(); controls.dispose(); clearEdges();
+    for (const material of edgeMaterialPool.values()) material.dispose();
+    edgeMaterialPool.clear();
+    scene.remove(ambientField.points); ambientField.geometry.dispose(); ambientField.material.dispose();
     for (const node of meshes.values()) scene.remove(node.mesh);
     for (const node of members.values()) { scene.remove(node.mesh, node.stem); node.stem.geometry.dispose(); }
+    if (haloMaterials) { haloMaterials.base.dispose(); haloMaterials.neighbor.dispose(); haloMaterials.selected.dispose(); }
+    glowTexture?.dispose();
     nodeGeometry.dispose(); memberGeometry.dispose(); baseMaterial.dispose(); selectedMaterial.dispose(); neighborMaterial.dispose(); memberMaterial.dispose(); memberLineMaterial.dispose(); renderer.dispose(); labels.replaceChildren();
     canvas.removeEventListener("pointerdown", pointerDown, true); canvas.removeEventListener("pointermove", pointerMove, true);
     canvas.removeEventListener("pointerup", pointerUp, true); canvas.removeEventListener("pointercancel", pointerCancel, true);

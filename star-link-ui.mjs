@@ -82,7 +82,7 @@ function createStarLinkUI(api) {
         graph = addStarLink(graph, source, chosenTarget, typeId);
         return refreshStarMapMembers(graph, api.vocabulary().data, api.vocabulary().statuses);
       });
-      summary(next); dialog.close(); text("star-card-status", "链接已保存到本机星图。");
+      summary(next); api.onChanged?.(next); dialog.close(); text("star-card-status", "链接已保存到本机星图。");
     } catch (error) { text("star-link-status", error.message || "未能保存链接，请重试。"); }
     finally { busy = false; element("star-link-save").disabled = false; element("star-link-form").inert = false; }
   });
@@ -97,7 +97,8 @@ function createStarLinkUI(api) {
       const payload = validateStarBackup(JSON.parse(await file.text())), current = await api.read();
       if (!confirm(`恢复会覆盖本机星图（${current.graph.groups.length} 个词群、${current.graph.links.length} 条链接），以文件中的 ${payload.record.graph.groups.length} 个词群、${payload.record.graph.links.length} 条链接为准。会先下载本机安全备份；学习记录和自建词库保留。确定继续吗？`)) return;
       api.download(await api.backup(), "ELP-星图恢复前备份.json");
-      summary(await api.restore(current.headRevisionId, payload)); text("star-backup-status", "星图已恢复；学习记录和自建词库保留。缺失词条可通过端点快照识别。");
+      const restored = await api.restore(current.headRevisionId, payload);
+      summary(restored); api.onChanged?.(restored); text("star-backup-status", "星图已恢复；学习记录和自建词库保留。缺失词条可通过端点快照识别。");
     } catch (error) { text("star-backup-status", error.message || "恢复失败，原星图保留。"); }
   });
   return {

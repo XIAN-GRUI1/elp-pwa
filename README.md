@@ -29,7 +29,7 @@ PWA 的统一备份 schema 现为 v3，包含星图快照与完整变更历史�
 
 ## 目录内容
 
-- `index.html`、`app.js`、`search.mjs`、`private-words.mjs`、`vocabulary.mjs`、`learning-records.mjs`、`learning-queue.mjs`、`learning-session.mjs`、`spelling.mjs`、`backup-format.mjs`、`backup-merge.mjs`、`styles.css`：学习应用；搜索、自建词、词库、学习记录、队列、会话、拼写和备份数据处理逻辑逐步独立于页面
+- `index.html`、`app.js`、`search.mjs`、`data-worker.mjs`、`data-client.mjs`、`learning-store.mjs`、`srs.mjs`、`speech.mjs`、`star-card-links.mjs`、`timeline-ui.mjs`、`private-library-ui.mjs`、`datetime-dialog.mjs`、`spelling-ui.mjs`、`backup-ui.mjs`、`private-words.mjs`、`vocabulary.mjs`、`learning-records.mjs`、`learning-queue.mjs`、`learning-session.mjs`、`spelling.mjs`、`backup-format.mjs`、`backup-merge.mjs`、`styles.css`：学习应用；搜索、Worker 索引、IndexedDB 存储、SRS 调度、语音朗读、时间线、日期选择、拼写交互、自建词 UI、备份 UI、词库、学习记录、队列、会话和备份合并逻辑均拆分为独立模块
 - `data/`：完整词库数据，必须保留；`*-core.json` 是启动时使用的去重轻量词库索引
 - `manifest.webmanifest`：PWA 安装清单
 - `service-worker.js`：离线缓存脚本
@@ -42,7 +42,11 @@ PWA 的统一备份 schema 现为 v3，包含星图快照与完整变更历史�
 - 学习后导出时间线会实时包含刚刚完成的词汇；手动设置结束时间后会保留该筛选范围。
 - 学习队列完成后可点击“继续学习”生成下一批词汇，无需刷新页面。
 - 快速测验答错的词会记录到页面中的“错题本”，支持点击回看、JSON 备份和清空。
-- Service Worker 应用缓存版本为 `v55`；主屏幕启动地址使用站点根路径，避免 `/index.html` 重定向导致启动失败。应用更新会保留运行时词库缓存，应用壳优先从缓存显示，四个词库的去重核心索引并行加载，短语、例句、音标和词源等详细补充数据随后并行补齐。“入门词汇”可在词库范围中单独启用。首次访问时，页面会将 Service Worker 接管前下载的词库响应写入同一运行时缓存，避免只在内存中可用而不能离线重开；缓存空间不足时不阻止在线学习，并在浏览器控制台报告缓存失败。
+- Service Worker 应用缓存版本为 `v62`；主屏幕启动地址使用站点根路径，避免 `/index.html` 重定向导致启动失败。应用更新会保留运行时词库缓存，应用壳优先从缓存显示，四个词库的去重核心索引并行加载，短语、例句、音标和词源等详细补充数据随后并行补齐，词库合并、搜索索引与查询均通过模块 Web Worker（`data-worker.mjs`）在后台线程执行，并将版本化派生索引缓存到 IndexedDB（`learning-store.mjs`）。“入门词汇”可在词库范围中单独启用。首次访问时，页面会将 Service Worker 接管前下载的词库响应写入同一运行时缓存，避免只在内存中可用而不能离线重开；缓存空间不足时不阻止在线学习，并在浏览器控制台报告缓存失败。
+- 动态间隔复习（`srs.mjs`）：根据连续掌握情况动态增长复习间隔（3 天 → 7 天 → 19 天 → 上限 180 天），按钮实时预览下次复习时间，并兼容旧记录与备份合并重算。
+- 语音朗读（`speech.mjs`）：基于浏览器 Web Speech API，支持美音/英音切换、自动朗读开关、快捷键 `R`、拼写听写朗读与例句逐句朗读；偏好纳入统一备份。
+- 跨词库词源共享与卡片星图回显（`star-card-links.mjs`）：CET6 词源与音标自动共享给考研/TOEFL/SAT/入门/自建词库；背词卡片在揭晓答案后回显已建立的星图关联词，支持一键查阅词条或跳转 `star-map.html?group=...` 在星图中自动定位。
+- 增量学习存储与跨标签页同步：每次评分增量写入 IndexedDB（`elp-learning-store-v1`），在 `localStorage` 达到容量上限时自动无缝回退至 IndexedDB 持久保存；多开标签页通过 `BroadcastChannel` 实时同步评分与备份快照变更。
 
 - 快速查词支持空格分隔的多个关键字，可切换交集（全部关键词命中）和并集（任一关键词命中），也可启用全字匹配；结果显示命中来源并分页，每页 10 个词。
 - 拼写练习的未学词汇按所选词库和词库频率抽取；已学词汇可按学习时间筛选。练习支持全拼和部分拼，部分拼可直接在缺字横线上逐字填写；Enter 校正或进入下一词、Alt 揭示答案、数字键 1 切换模糊标记、Shift+S 切换拼写方式、Shift+E 切换练习范围。
@@ -59,7 +63,7 @@ PWA 的统一备份 schema 现为 v3，包含星图快照与完整变更历史�
 - 第四阶段已完成统一学习备份 v3、可靠共同历史的星图合并预览、自建词改名冲突和跨存储恢复；详见 `STAR_MAP_PHASE4.md`。一次导出学习数据即可携带学习记录、自建词、偏好与星图，独立星图导出/恢复入口也保留。
 - 默认进入真实三维星图，可在顶部切回二维；`star-map.html?view=flat` 可直接打开二维。WebGL2 或模块不可用时回到同页二维管理，已缓存后可离线使用。
 - 2026-11-15 按用户体验反馈调整三维：依据实际链接形成关系簇，来源需点加号主动展开且紧贴主词；选中仍触发聚焦，三维取消双击推进，详见 `STAR_MAP_CLUSTER_REVIEW.md`。
-- 当前应用壳为 v55，IndexedDB 数据库仍为版本 2，图事实模型为 v1，独立星图备份为 v2（兼容 v1）。第五阶段已接入真实三维视图、即时多选与成员展开、一层可见邻居聚拢和二维切换，详见 `STAR_MAP_PHASE5.md`。提网动画的主观感受仍待用户确认，视觉暂保持功能原型。星图保存需要 IndexedDB 与 Web Locks，Windows Chrome/Edge 已验证，手机新功能仍待真机验收。
+- 当前应用壳为 v62，IndexedDB 星图数据库仍为版本 2，图事实模型为 v1，独立星图备份为 v2（兼容 v1）。三维视图（`star-universe.mjs`）已加入标签宽度缓存（消除动画帧内布局回流）、连线材质池、深空背景星场与柔光晕视觉层次；真机体验仍待实测。星图保存需要 IndexedDB 与 Web Locks，Windows Chrome/Edge 已验证。
 
 ## 开发测试
 
@@ -83,6 +87,7 @@ PWA 的统一备份 schema 现为 v3，包含星图快照与完整变更历史�
 | `npm run devtools` | 启动独立临时服务和 Edge，打开星图及开发者工具 |
 | `npm run devtools:chrome` | 使用本机 Chrome 打开相同调试环境 |
 | `node tools/devtools.cjs chromium` | 使用 Playwright 下载的 Chromium 调试 |
+| `npm run check` | 全量脚本语法检查、Service Worker `APP_SHELL` 完整性校验与备份键一致性检查 |
 | `npm test` | 运行现有纯模块测试 |
 | `npm run test:integration` | 运行现有学习、备份、升级和星图浏览器回归 |
 | `npm run test:e2e` | 运行新增的 Chrome、Edge 和手机视口检查，生成 HTML 报告 |
