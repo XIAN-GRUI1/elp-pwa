@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#091724"><title>ELP | 三维环境预览</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <style>
+    :root{font-family:system-ui,"Microsoft YaHei",sans-serif;color:#dfebef;background:#091724;color-scheme:dark}*{box-sizing:border-box}body{margin:0}a{color:#9ce4cc;text-underline-offset:4px}button{font:inherit;color:inherit;cursor:pointer;border:1px solid #416575;background:#16333f;border-radius:9px;padding:10px 14px;min-height:44px}button:focus-visible,a:focus-visible{outline:3px solid #f1cd80;outline-offset:4px}header,main,footer{width:min(1160px,100%);margin:auto;padding:22px 24px}header{display:flex;gap:20px;align-items:center;justify-content:space-between}header p{margin:0 0 6px;color:#9bb6c1;font-size:12px;letter-spacing:.1em}h1{font-size:23px;margin:0;font-weight:600}header a{font-size:14px;flex-shrink:0}.intro{color:#adc3cb;line-height:1.7;margin:0 0 18px;font-size:14px}.toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}#three-status{font-size:13px;color:#9ce4cc;margin:0}#three-stage{position:relative;width:100%;height:clamp(400px,62vh,680px);border:1px solid #2a4958;border-radius:18px;overflow:hidden;background:radial-gradient(ellipse at 50% 40%,#163241,#08141e)}#three-canvas{display:block;width:100%;height:100%;touch-action:none}#three-labels{position:absolute;inset:0;pointer-events:none}.word-label{position:absolute;transform:translate(12px,-50%);pointer-events:auto;min-height:36px;padding:6px 9px;background:#0b2030dd;border-color:#45627088;font-size:13px;white-space:nowrap}.word-label[aria-pressed="true"]{color:#ffe1a3;border-color:#e8c784;background:#392e1eea}#three-fallback{z-index:20000;position:absolute;inset:0;display:grid;place-content:center;padding:25px;text-align:center;background:#102431;line-height:1.9}#three-fallback[hidden]{display:none}.help{font-size:13px;color:#a1bbc6;line-height:1.8;margin:15px 0 0}.selection{padding:16px 20px;border:1px solid #2a4958;border-radius:12px;margin-top:18px;background:#102431}.selection h2{font-size:15px;margin:0 0 9px}.selection p{margin:0;line-height:1.7;font-size:14px;color:#bfd2d9}footer{padding-top:0;color:#91aeb9;font-size:13px;line-height:1.8}@media(max-width:600px){header,main,footer{padding-left:16px;padding-right:16px}header{align-items:flex-start;gap:12px}h1{font-size:19px}header a{font-size:12px}#three-stage{height:56vh;min-height:390px}.word-label{font-size:12px;padding:5px 7px;min-height:36px}.intro{font-size:13px}}
+  </style>
+  <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
+</head>
+<body>
+  <header><div><p>ELP · THREE.JS PREVIEW</p><h1>三维星图环境预览</h1></div><a href="./star-map.html?view=flat">返回二维星网</a></header>
+  <main>
+    <p class="intro">先试一试在空间中观察词汇关系。这是固定演示数据，用于验证三维显示和操作；你的学习记录与星图关系在原页面中管理。</p>
+    <div class="toolbar"><p id="three-status" role="status" aria-live="polite" data-state="loading">正在准备三维画布…</p><button id="three-reset" type="button" disabled>重置视角</button></div>
+    <div id="three-stage">
+      <canvas id="three-canvas" tabindex="0" aria-label="三维演示星图。拖动旋转，滚轮或双指缩放；也可使用画布内的词汇按钮选择。"></canvas>
+      <div id="three-labels" aria-label="演示词群"></div>
+      <div id="three-fallback" hidden><div><h2>当前浏览器暂时无法显示三维画布</h2><p>可以继续使用二维星网查看和管理关系。</p><a href="./star-map.html">打开二维星网</a></div></div>
+    </div>
+    <p class="help">鼠标拖动 / 单指拖动旋转 · 滚轮 / 双指缩放 · 点击星点或词汇选择 · Tab 切换词汇按钮</p>
+    <section class="selection" aria-labelledby="selection-heading"><h2 id="selection-heading">选中词群</h2><p id="three-selection" aria-live="polite">选择一个词群，查看演示关系。</p></section>
+  </main>
+  <footer>这是三维技术与操作验证页。正式星图中的真实数据布局、词群展开、多选和动态聚焦将在后续实现。</footer>
+  <script type="module" src="three-preview.mjs"></script><script src="pwa.js"></script>
+</body>
+</html>

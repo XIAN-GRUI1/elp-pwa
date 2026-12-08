@@ -1,12 +1,51 @@
-const SHELL_CACHE_NAME = "elp-pwa-shell-v38";
+const SHELL_CACHE_NAME = "elp-pwa-shell-v62";
 // Bump when the application shell or worker behavior changes.
 const DATA_CACHE_NAME = "elp-pwa-data-v1";
 const LEGACY_CACHE_PREFIX = "elp-pwa-v";
 const APP_SHELL = [
   "./",
   "./index.html",
+  "./star-map.html",
+  "./three-preview.html",
+  "./three-preview.mjs",
+  "./vendor/three/three.module.js",
+  "./vendor/three/three.core.js",
+  "./vendor/three/addons/controls/OrbitControls.js",
+  "./star-network.css",
+  "./star-network.mjs",
+  "./star-universe.mjs",
+  "./star-universe-layout.mjs",
+  "./star-network-layout.mjs",
+  "./star-vocabulary.mjs",
   "./styles.css",
   "./app.js",
+  "./star-map.mjs",
+  "./star-map-store.mjs",
+  "./star-link-ui.mjs",
+  "./search.mjs",
+  "./data-worker.mjs",
+  "./data-client.mjs",
+  "./learning-store.mjs",
+  "./private-words.mjs",
+  "./private-library-ui.mjs",
+  "./timeline-ui.mjs",
+  "./datetime-dialog.mjs",
+  "./spelling-ui.mjs",
+  "./backup-ui.mjs",
+  "./vocabulary.mjs",
+  "./learning-records.mjs",
+  "./learning-queue.mjs",
+  "./backup-merge.mjs",
+  "./backup-format.mjs",
+  "./star-map-merge.mjs",
+  "./private-word-merge.mjs",
+  "./backup-merge-ui.mjs",
+  "./unified-restore.mjs",
+  "./spelling.mjs",
+  "./srs.mjs",
+  "./speech.mjs",
+  "./star-card-links.mjs",
+  "./learning-session.mjs",
   "./pwa.js",
   "./manifest.webmanifest",
   "./icon.svg",
@@ -24,6 +63,11 @@ function isShellRequest(request) {
   if (url.origin !== self.location.origin) return false;
   if (request.mode === "navigate") return true;
   return APP_SHELL.some(file => new URL(file, self.location.href).pathname === url.pathname);
+}
+
+function navigationResponse(response) {
+  // A redirected cached response cannot be returned directly for navigation.
+  return response.redirected ? new Response(response.body, { status: response.status, statusText: response.statusText, headers: response.headers }) : response;
 }
 
 async function migrateLegacyDataCache(cacheName, dataCache) {
@@ -106,9 +150,22 @@ self.addEventListener("fetch", event => {
     });
     event.waitUntil(refreshPromise.catch(() => {}));
     event.respondWith((async () => {
-      const cached = await (await shellCachePromise).match(event.request);
-      if (cached) return cached;
-      try { return await refreshPromise; } catch { return caches.match("./index.html"); }
+      const shellCache = await shellCachePromise;
+      const cached = await shellCache.match(event.request);
+      if (cached) return event.request.mode === "navigate" ? navigationResponse(cached) : cached;
+      if (event.request.mode === "navigate") {
+        const path = new URL(event.request.url).pathname;
+        const page = ["./star-map.html", "./three-preview.html"].find(file => {
+          const pathname = new URL(file, self.location.href).pathname;
+          return path === pathname || path === pathname.replace(/\.html$/, "");
+        }) || "./index.html";
+        const navigation = await shellCache.match(page);
+        if (navigation) return navigationResponse(navigation);
+      }
+      try {
+        const response = await refreshPromise;
+        return event.request.mode === "navigate" ? navigationResponse(response) : response;
+      } catch { return new Response("Offline resource unavailable", { status: 503, statusText: "Offline" }); }
     })());
     return;
   }
