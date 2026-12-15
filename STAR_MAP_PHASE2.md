@@ -90,7 +90,7 @@
 执行环境为 Windows，本机 Chrome / Edge 无头浏览器；390px 和 1280px 视口使用隔离数据。没有读取或修改用户日常浏览器数据，也没有发布站点。
 
 ```powershell
-$env:NODE_PATH = 'C:\Users\Lenovo\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\node_modules'
+$env:NODE_PATH = '<path-to-playwright-node_modules>'
 $env:PLAYWRIGHT_CHROME_PATH = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
 node --test tests/*.test.mjs tests/*.integration.cjs
 Get-Content -Raw app.js | node --input-type=module --check

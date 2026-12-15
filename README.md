@@ -117,3 +117,10 @@ PWA 的统一备份 schema 现为 v3，包含星图快照与完整变更历史�
 已从提供的源码压缩包接入 Three.js 0.187.0，浏览器资源位于 `vendor/three/`，Service Worker 会缓存核心和相机控制模块，以及真实三维视图。学习页顶部栏的“星图”入口直接进入 `star-map.html`，星图页内可切换二维星网和三维星图；`three-preview.html` 仅保留为开发验证页，不作为产品导航入口。执行 `npm.cmd run devtools:three` 可直接打开三维验证页与开发者工具；验证页使用演示关系，不写入学习或星图数据。
 
 使用方式、资源来源与复现安装见 [THREE_SETUP.md](THREE_SETUP.md)。技术预览继续使用固定样例。真实三维视图现已接入 `star-map.html`，支持展开、多选和一层聚拢；功能原型、主观验收边界见 `STAR_MAP_PHASE5.md`。关于 Figma 是否必要和替代工具，见 [DESIGN_TOOLS.md](DESIGN_TOOLS.md)。
+
+## 数据来源、隐私与免责声明
+
+- **本地数据隐私**：本应用为纯前端静态 PWA，所有学习记录、自建词库与单词星图数据均仅存储在用户当前设备的浏览器本地（`localStorage` 与 `IndexedDB`），不会上传到任何服务器。
+- **第三方开源组件**：`vendor/three/` 包含 Three.js 浏览器运行时，遵循 MIT 许可证（详见 [vendor/three/LICENSE](vendor/three/LICENSE)）。
+- **词源数据**：`data/etymology-cet6.json` 来源于 [OpenEtymology](https://github.com/openetymology/OpenEtymology)，遵循 **CC BY-SA 4.0** 协议使用与分发。
+- **词库与例句数据**：`data/` 目录下其余词库、补充词典及例句数据（部分通过 `tools/import_dict.py` 整理自公开词书仓库）仅用于个人英语学习与技术研究，版权归原内容权利人所有，请勿用于商业用途或二次商业分发；如涉及版权问题，请联系仓库维护者移除相关数据文件。

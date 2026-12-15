@@ -89,7 +89,7 @@
 ## 7. 本地验收与当前边界
 
 ```powershell
-$env:NODE_PATH = 'C:\Users\Lenovo\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\node_modules'
+$env:NODE_PATH = '<path-to-playwright-node_modules>'
 $env:PLAYWRIGHT_CHROME_PATH = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
 node --test tests/*.test.mjs tests/*.integration.cjs
 node --check star-network.mjs
