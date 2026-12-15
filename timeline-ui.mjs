@@ -131,7 +131,12 @@ function createTimelineUI(deps) {
   document.getElementById("export-prev").addEventListener("click", () => setExportPage(state.exportPage - 1));
   document.getElementById("export-next").addEventListener("click", () => setExportPage(state.exportPage + 1));
   document.getElementById("export-page-go").addEventListener("click", () => setExportPage(document.getElementById("export-page-input").value));
-  document.getElementById("export-page-input").addEventListener("keydown", event => { if (event.key === "Enter") setExportPage(event.target.value); });
+  document.getElementById("export-page-input").addEventListener("keydown", event => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    if (event.isComposing || event.keyCode === 229) return;
+    setExportPage(event.target.value);
+  });
 
   return { setDefaultExportRange, renderExportPreview, exportCsv, setExportPage };
 }

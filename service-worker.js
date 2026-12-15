@@ -1,4 +1,4 @@
-const SHELL_CACHE_NAME = "elp-pwa-shell-v62";
+const SHELL_CACHE_NAME = "elp-pwa-shell-v64";
 // Bump when the application shell or worker behavior changes.
 const DATA_CACHE_NAME = "elp-pwa-data-v1";
 const LEGACY_CACHE_PREFIX = "elp-pwa-v";

@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ELP | English Learning Practice</title>
   <meta name="theme-color" content="#176b5b">
+  <meta name="color-scheme" content="light dark">
+  <script>try { var t = localStorage.getItem("elp-theme-v1") === "night" ? "night" : "day"; document.documentElement.dataset.theme = t; document.querySelector('meta[name="color-scheme"]').content = t === "night" ? "dark" : "light"; document.querySelector('meta[name="theme-color"]').content = t === "night" ? "#141b18" : "#176b5b"; } catch {}</script>
   <meta name="description" content="本地英语词汇学习与复习工具">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -86,7 +88,7 @@
           <p id="loop-review-status">选择时间段后，反复训练其中标记为“模糊”或“不认识”的词。</p>
         </section>
 
-        <dialog id="loop-review-datetime-dialog" class="datetime-dialog">
+        <dialog id="loop-review-datetime-dialog" class="datetime-dialog" aria-labelledby="loop-review-datetime-title" closedby="any">
           <div class="datetime-dialog-inner">
             <div class="datetime-dialog-heading"><strong id="loop-review-datetime-title">设置时间</strong><button id="loop-review-datetime-close" class="button button-quiet" type="button" aria-label="关闭">×</button></div>
             <div class="datetime-dialog-fields">
@@ -98,9 +100,9 @@
           </div>
         </dialog>
 
-        <dialog id="merge-dialog" class="merge-dialog">
+        <dialog id="merge-dialog" class="merge-dialog" aria-labelledby="merge-dialog-title" closedby="any">
           <div class="merge-dialog-inner">
-            <div class="datetime-dialog-heading"><strong>合并学习数据</strong><button id="merge-close" class="button button-quiet" type="button" aria-label="关闭">×</button></div>
+            <div class="datetime-dialog-heading"><strong id="merge-dialog-title">合并学习数据</strong><button id="merge-close" class="button button-quiet" type="button" aria-label="关闭">×</button></div>
             <p id="merge-preview-summary" class="merge-preview-summary"></p>
             <dl class="merge-preview-stats">
               <div><dt>共同事件</dt><dd id="merge-preview-duplicates">0</dd></div>
@@ -115,9 +117,9 @@
           </div>
         </dialog>
 
-        <dialog id="private-library-dialog" class="private-library-dialog">
+        <dialog id="private-library-dialog" class="private-library-dialog" aria-labelledby="private-library-title">
           <div class="private-library-dialog-inner">
-            <div class="datetime-dialog-heading"><strong>自建词库</strong><button id="private-library-close" class="button button-quiet" type="button" aria-label="关闭">×</button></div>
+            <div class="datetime-dialog-heading"><strong id="private-library-title">自建词库</strong><button id="private-library-close" class="button button-quiet" type="button" aria-label="关闭">×</button></div>
             <p id="private-library-readiness" class="private-library-readiness" role="status"></p>
             <button id="retry-private-library-index" class="button button-outline private-library-retry is-hidden" type="button">重试加载内置词库</button>
             <div class="private-library-tabs" role="tablist" aria-label="词库编辑方式">

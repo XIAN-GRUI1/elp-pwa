@@ -23,7 +23,13 @@ document.addEventListener("keydown", event => {
   document.querySelector(".stage-menu").open = false;
 });
 window.addEventListener("storage", event => {
-  if (event.key === "elp-theme-v1") document.documentElement.dataset.theme = event.newValue === "night" ? "night" : "day";
+  if (event.key !== "elp-theme-v1") return;
+  const isNight = event.newValue === "night";
+  document.documentElement.dataset.theme = isNight ? "night" : "day";
+  const schemeMeta = document.querySelector('meta[name="color-scheme"]');
+  if (schemeMeta) schemeMeta.content = isNight ? "dark" : "light";
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) themeMeta.content = isNight ? "#18221e" : "#102a35";
 });
 const colors = ["#8ed9bd", "#e5ba82", "#90bbec", "#d9a2cf", "#c1cf89", "#9bced3"];
 let store, record, positions = {}, universeLayout = null, camera = { x: 0, y: 0, scale: 1 }, viewReady = false;

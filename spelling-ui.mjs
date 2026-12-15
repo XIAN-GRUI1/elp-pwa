@@ -130,7 +130,7 @@ function createSpellingUI(deps) {
       const slots = [...pattern.querySelectorAll(".spelling-slot-input:not(:disabled)")];
       (slots.find(input => !input.value) || slots[0])?.focus({ preventScroll: true });
     } else {
-      pattern.innerHTML = "";
+      pattern.replaceChildren();
       setText("spelling-entry-label", "英文拼写");
       document.querySelector(".spelling-entry").classList.remove("is-hidden");
     }

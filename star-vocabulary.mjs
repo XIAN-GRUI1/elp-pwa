@@ -6,15 +6,12 @@ function createStarVocabulary(onChange = () => {}) {
   const supplements = Object.fromEntries(Object.keys(DICT_FILES).map(id => [id, "pending"]));
   let running = null, privateRaw = null;
   async function fetchFile(file) {
-    const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 15000);
-    try {
-      const response = await fetch(file, { signal: controller.signal });
-      if (response.ok && "caches" in globalThis) {
-        try { await (await caches.open("elp-pwa-data-v1")).put(new URL(file, location.href), response.clone()); }
-        catch (error) { console.warn("星网词库缓存失败", error); }
-      }
-      return response;
-    } finally { clearTimeout(timeout); }
+    const response = await fetch(file, { signal: AbortSignal.timeout(15000) });
+    if (response.ok && "caches" in globalThis) {
+      try { await (await caches.open("elp-pwa-data-v1")).put(new URL(file, location.href), response.clone()); }
+      catch (error) { console.warn("星网词库缓存失败", error); }
+    }
+    return response;
   }
   function readPrivate() {
     const raw = localStorage.getItem("elp-private-words-v1");

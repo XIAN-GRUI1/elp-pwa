@@ -15,7 +15,7 @@ function sortKeys(value) {
   return value;
 }
 function graphKey(graph) {
-  return canonical({ ...graph, ...Object.fromEntries(COLLECTIONS.map(key => [key, [...graph[key]].sort((a, b) => a.id.localeCompare(b.id))])) });
+  return canonical({ ...graph, ...Object.fromEntries(COLLECTIONS.map(key => [key, graph[key].toSorted((a, b) => a.id.localeCompare(b.id))])) });
 }
 function validateRecord(record) {
   check(object(record) && record.format === STATE_FORMAT && record.version === 1

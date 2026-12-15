@@ -50,7 +50,7 @@ function stableUniverseLayout(graph, previous = null) {
       }
       const center = candidates.find(value => occupied.every(point => distance(value, point) > span + 10)) || candidates.at(-1);
       // Stable initialization followed by a bounded relaxation. Not a continuously running simulation.
-      const ordered = [...group].sort((a, b) => neighbors.get(b).size - neighbors.get(a).size || a.localeCompare(b));
+      const ordered = group.toSorted((a, b) => neighbors.get(b).size - neighbors.get(a).size || a.localeCompare(b));
       ordered.forEach((id, index) => {
         const parent = [...neighbors.get(id)].find(other => own(positions, other));
         const anchor = parent ? positions[parent] : center, vector = direction(id, 3);
@@ -91,7 +91,7 @@ function stableUniverseLayout(graph, previous = null) {
   }
   // Newly connecting a tiny detached component brings it close. Larger established clusters keep a bridge.
   const oldEdges = Array.isArray(previous?.edges) ? previous.edges.filter(edge => Array.isArray(edge) && edge.length === 2 && edge.every(id => existing.has(id))) : [];
-  const oldKeys = new Set(oldEdges.map(edge => JSON.stringify([...edge].sort())));
+  const oldKeys = new Set(oldEdges.map(edge => JSON.stringify(edge.toSorted())));
   const oldComponents = components(ids.filter(id => existing.has(id)), oldEdges).groups;
   for (const [a, b] of edges) {
     if (!existing.has(a) || !existing.has(b) || oldKeys.has(JSON.stringify([a, b])) || distance(positions[a], positions[b]) < 12) continue;

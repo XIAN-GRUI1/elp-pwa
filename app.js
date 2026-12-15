@@ -97,7 +97,7 @@ function writeRestorableEntries(entries) {
       alert("数据恢复未完成，请勿继续操作；释放存储空间后重新打开页面以重试恢复。");
       throw new Error("数据恢复未完成，请勿继续操作；释放存储空间后重新打开页面以重试恢复。");
     }
-    throw new Error(`写入失败，原数据已恢复：${error.message}`);
+    throw new Error(`写入失败，原数据已恢复：${error.message}`, { cause: error });
   }
 }
 try { await withDataWriteLock(async () => {
@@ -453,14 +453,14 @@ function renderStarRelations(sectionId, word, visible) {
   const section = document.getElementById(sectionId);
   if (!section) return;
   if (!visible || !word || !state.starRecord?.graph) {
-    section.innerHTML = "";
+    section.replaceChildren();
     section.open = false;
     show(sectionId, false);
     return;
   }
   const info = linkedWordsForCard(state.starRecord.graph, word, state.data);
   if (!info.totalCount) {
-    section.innerHTML = "";
+    section.replaceChildren();
     section.open = false;
     show(sectionId, false);
     return;
@@ -481,7 +481,18 @@ function renderStarRelations(sectionId, word, visible) {
   section.open = wasOpen;
   show(sectionId, true);
 }
-function syncTheme() { document.body.dataset.theme = state.theme; const button = document.getElementById("theme-toggle"); button.textContent = state.theme === "night" ? "日间模式" : "夜间模式"; button.title = state.theme === "night" ? "切换日间模式" : "切换夜间模式"; }
+function syncTheme() {
+  const isNight = state.theme === "night";
+  document.documentElement.dataset.theme = state.theme;
+  document.body.dataset.theme = state.theme;
+  const schemeMeta = document.querySelector('meta[name="color-scheme"]');
+  if (schemeMeta) schemeMeta.content = isNight ? "dark" : "light";
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) themeMeta.content = isNight ? "#141b18" : "#176b5b";
+  const button = document.getElementById("theme-toggle");
+  button.textContent = isNight ? "日间模式" : "夜间模式";
+  button.title = isNight ? "切换日间模式" : "切换夜间模式";
+}
 function updateDirectionRatio(value) {
   state.directionRatio = Math.min(100, Math.max(0, Math.round(Number(value) || 0)));
   saveDirectionRatio();
@@ -575,19 +586,15 @@ function refreshBuiltInWordIndex() {
   syncPrivateLibraryReadiness();
 }
 async function fetchWithTimeout(file) {
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   const beforeWorkerControl = !navigator.serviceWorker?.controller;
-  try {
-    const response = await fetch(file, { signal: controller.signal });
-    // The first page can finish loading its dictionaries before a worker takes
-    // control. Preserve those responses too, without waiting for a second visit.
-    if (beforeWorkerControl && response.ok && file.startsWith("data/") && "caches" in window) {
-      try { await (await caches.open(RUNTIME_DATA_CACHE_NAME)).put(new URL(file, window.location.href).href, response.clone()); }
-      catch (error) { console.warn(`Offline cache unavailable: ${file}`, error); }
-    }
-    return response;
-  } finally { window.clearTimeout(timer); }
+  const response = await fetch(file, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+  // The first page can finish loading its dictionaries before a worker takes
+  // control. Preserve those responses too, without waiting for a second visit.
+  if (beforeWorkerControl && response.ok && file.startsWith("data/") && "caches" in window) {
+    try { await (await caches.open(RUNTIME_DATA_CACHE_NAME)).put(new URL(file, window.location.href).href, response.clone()); }
+    catch (error) { console.warn(`Offline cache unavailable: ${file}`, error); }
+  }
+  return response;
 }
 function scheduleDeferred(task, delay = 1000) {
   return new Promise((resolve, reject) => {
@@ -781,7 +788,7 @@ function renderCard() {
   renderStarRelations("star-relations", word, state.revealed || (state.mode === "quiz" && state.quizAnswered));
   syncRatingIntervals(word);
   show("definition", state.revealed); show("phrases", state.revealed && phrases.length); show("sentences", state.revealed && sentenceBlock.length); show("etymology", state.revealed && Boolean(etymologyBlock)); show("reveal-button", !state.revealed); show("rating-actions", state.revealed && state.mode !== "quiz"); show("quiz-options", state.mode === "quiz");
-  if (state.mode === "quiz") renderQuiz(word); else document.getElementById("quiz-options").innerHTML = "";
+  if (state.mode === "quiz") renderQuiz(word); else document.getElementById("quiz-options").replaceChildren();
   if (canSpeak) maybeAutoSpeak(word, `${state.mode}:${state.position}:${word.source}:${word.word}:${direction === "zh-en" ? "revealed" : "prompt"}`);
   scheduleCardFit();
 }
@@ -1045,6 +1052,22 @@ document.getElementById("daily-target").addEventListener("change", commitDailyTa
 document.getElementById("start-loop-review").addEventListener("click", applyLoopReviewRange);
 function markLoopReviewRangeTouched() { state.loopReviewRangeTouched = true; setText("loop-review-status", "时间范围已修改，请点击“确定时间范围并开始”。"); }
 document.getElementById("theme-toggle").addEventListener("click", () => { state.theme = state.theme === "night" ? "day" : "night"; saveTheme(); syncTheme(); });
+window.addEventListener("storage", event => {
+  if (event.key !== "elp-theme-v1") return;
+  state.theme = event.newValue === "night" ? "night" : "day";
+  syncTheme();
+});
+if (typeof HTMLDialogElement !== "undefined" && !("closedBy" in HTMLDialogElement.prototype)) {
+  const isOutsideDialog = (event, dialog) => {
+    const rect = dialog.getBoundingClientRect();
+    return event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom;
+  };
+  for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+    let pressedOutside = false;
+    dialog.addEventListener("pointerdown", event => { pressedOutside = isOutsideDialog(event, dialog); });
+    dialog.addEventListener("pointerup", event => { if (pressedOutside && isOutsideDialog(event, dialog)) dialog.close(); });
+  }
+}
 document.getElementById("reveal-button").addEventListener("click", reveal); document.getElementById("retry-load").addEventListener("click", retryFailedLibraries); document.getElementById("return-to-learning").addEventListener("click", returnToLearningQueue); document.querySelectorAll("[data-rating]").forEach(button => button.addEventListener("click", () => { markProgress(currentWord(), button.dataset.rating); next(); schedulePostRatingRefresh(); }));
 document.getElementById("continue-learning").addEventListener("click", continueLearning);
 document.getElementById("word-search-form").addEventListener("submit", event => { event.preventDefault(); centerSearchResults(); }); document.querySelectorAll("[data-search-logic]").forEach(button => button.addEventListener("click", () => { state.searchLogic = button.dataset.searchLogic === "any" ? "any" : "all"; state.searchPage = 1; syncSearchLogicControls(); renderResults(); }));

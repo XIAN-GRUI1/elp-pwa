@@ -2,15 +2,15 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#102a35"><meta name="description" content="查看和管理由你建立的单词关系">
+  <meta name="theme-color" content="#102a35"><meta name="color-scheme" content="light dark"><meta name="description" content="查看和管理由你建立的单词关系">
   <title>ELP | 单词星网</title>
-  <script>try { document.documentElement.dataset.theme = localStorage.getItem("elp-theme-v1") === "night" ? "night" : "day"; } catch { document.documentElement.dataset.theme = "day"; }</script>
+  <script>try { var t = localStorage.getItem("elp-theme-v1") === "night" ? "night" : "day"; document.documentElement.dataset.theme = t; document.querySelector('meta[name="color-scheme"]').content = t === "night" ? "dark" : "light"; document.querySelector('meta[name="theme-color"]').content = t === "night" ? "#18221e" : "#102a35"; } catch {}</script>
   <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="star-network.css">
   <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
 </head>
 <body>
-  <div class="header-reveal"><button id="header-toggle" class="edge-control header-toggle" type="button" aria-label="打开导航" aria-expanded="false" aria-controls="network-header" title="导航">⌄</button>
+  <div class="header-reveal"><button id="header-toggle" class="edge-control header-toggle" type="button" aria-label="打开导航" aria-expanded="false" aria-controls="network-header" title="导航"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l4 4 4-4"/></svg></button>
   <header class="network-header" id="network-header">
     <a class="network-brand" href="./" aria-label="返回 ELP 学习页"><span>ELP</span></a>
     <div class="network-heading"><p>WORDS, CONNECTED</p><h1 id="network-title">我的单词星图</h1></div>

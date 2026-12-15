@@ -12,6 +12,22 @@ test('learning page loads real dictionaries without horizontal overflow', async 
   await expect(page.locator('#load-status')).toHaveText('词库已就绪');
   await expect(page.locator('#word')).not.toBeEmpty();
   await expect(page.locator('.topbar #open-star-network')).toHaveAttribute('href', 'star-map.html');
+  const topbarCheck = await page.evaluate(() => {
+    const link = document.getElementById('open-star-network');
+    const theme = document.getElementById('theme-toggle');
+    const textMid = el => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const rect = range.getBoundingClientRect();
+      return rect.top + rect.height / 2;
+    };
+    return {
+      decoration: getComputedStyle(link).textDecorationLine,
+      midDiff: Math.abs(textMid(link) - textMid(theme)),
+    };
+  });
+  expect(topbarCheck.decoration).toBe('none');
+  expect(topbarCheck.midDiff).toBeLessThanOrEqual(1.5);
   await expect(page.locator('#open-three-preview')).toHaveCount(0);
   await capture(page, testInfo, 'learning-page');
   expect(errors).toEqual([]);

@@ -22,8 +22,19 @@ test('immersive layout follows the learning theme and reveals controls on demand
   await page.locator('.stage-menu summary').click();
   await expect(page.locator('#zoom-in')).toBeVisible();
   await page.locator('#zoom-in').click();
+  const closedToggle = await page.locator('#header-toggle').boundingBox();
+  expect(closedToggle.y).toBeLessThanOrEqual(1);
   await page.locator('#header-toggle').click();
   await expect(page.locator('#view-flat')).toBeVisible();
+  await expect.poll(async () => {
+    const header = await page.locator('#network-header').boundingBox();
+    const toggle = await page.locator('#header-toggle').boundingBox();
+    return Boolean(header && toggle && header.y >= -1 && Math.abs(toggle.y - (header.y + header.height)) <= 1.5);
+  }).toBe(true);
+  const openHeader = await page.locator('#network-header').boundingBox();
+  const openToggle = await page.locator('#header-toggle').boundingBox();
+  expect(openHeader.y).toBeGreaterThanOrEqual(-1);
+  expect(openToggle.y).toBeGreaterThanOrEqual(openHeader.y + openHeader.height - 1.5);
   await page.locator('#view-flat').click();
   await expect(page.locator('#star-network')).toBeVisible();
 });
