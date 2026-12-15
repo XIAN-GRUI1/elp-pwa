@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { normalizeSpeechAccent, isSpeechSupported, pickSpeechVoice, speakText, stopSpeech } from "../speech.mjs";
+import { normalizeSpeechAccent, isSpeechSupported, pickSpeechVoice, speakText, stopSpeech } from "../src/speech.mjs";
 
 assert.equal(normalizeSpeechAccent("en-GB"), "en-GB");
 assert.equal(normalizeSpeechAccent("en-US"), "en-US");

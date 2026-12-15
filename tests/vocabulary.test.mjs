@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { LIBRARIES, CORE_LIBRARY_FILES, mergeLibraryEntries, loadBuiltInLibrary } from "../vocabulary.mjs";
+import { LIBRARIES, CORE_LIBRARY_FILES, mergeLibraryEntries, loadBuiltInLibrary } from "../src/vocabulary.mjs";
 
 const merged = mergeLibraryEntries([
   { word: "Energy", translations: [{ translation: "能量", type: "n" }], phrases: [{ phrase: "solar energy", translation: "太阳能" }], phonetics: { us: "us" }, sourceBooks: ["A"] },

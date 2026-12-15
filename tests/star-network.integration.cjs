@@ -38,7 +38,7 @@ async function setup(t, { width = 1440, offline = false, prefix = '', failed = '
   if (legacy) {
     await page.goto(url + 'icon.svg');
     await page.evaluate(async () => {
-      const model = await import('./star-map.mjs');
+      const model = await import('./src/star-map.mjs');
       const graph = model.addStarLink(model.createStarMap(), { source: 'cet6', word: 'vigorous' }, { source: 'toefl', word: 'energetic' }, 'type:synonym', 'link:legacy');
       await new Promise((resolve, reject) => {
         const request = indexedDB.open('elp-star-map', 1);
@@ -72,7 +72,7 @@ async function closeDrawers(page) {
 }
 async function seed(page) {
   await page.evaluate(async () => {
-    const model = await import('./star-map.mjs'), store = await (await import('./star-map-store.mjs')).openStarMapStore();
+    const model = await import('./src/star-map.mjs'), store = await (await import('./src/star-map-store.mjs')).openStarMapStore();
     let graph = model.createStarMap();
     const a = { source: 'cet6', word: 'vigorous', translations: [{ translation: '精力充沛的', type: 'adj.' }] }, b = { source: 'toefl', word: 'energetic', translations: [{ translation: '有活力的', type: 'adj.' }] }, c = { source: 'sat', word: 'quiet', translations: [{ translation: '安静的', type: 'adj.' }] };
     graph = model.addStarLink(graph, a, b, 'type:synonym', 'link:one');
@@ -86,7 +86,7 @@ async function seed(page) {
   await closeDrawers(page);
 }
 async function read(page) {
-  return page.evaluate(async () => { const store = await (await import('./star-map-store.mjs')).openStarMapStore(); try { return await store.read(); } finally { store.close(); } });
+  return page.evaluate(async () => { const store = await (await import('./src/star-map-store.mjs')).openStarMapStore(); try { return await store.read(); } finally { store.close(); } });
 }
 async function waitText(page, selector, value) { await page.waitForFunction(({ selector, value }) => document.querySelector(selector).textContent.includes(value), { selector, value }); }
 const slots = page => page.locator('.network-node').evaluateAll(nodes => Object.fromEntries(nodes.map(node => [node.dataset.groupId, node.getAttribute('transform')])));
@@ -157,7 +157,7 @@ test('type editing, single-link deletion, isolation, removal and undo persist ex
   assert.ok((await read(page)).graph.links.some(link => link.id === 'link:four'));
   await page.reload(); await waitText(page, '#library-status', '全部词库');
   assert.equal((await read(page)).graph.links.length, 4); assert.deepEqual(await slots(page), original);
-  await page.evaluate(async () => { const store = await (await import('./star-map-store.mjs')).openStarMapStore(); try { await store.backup(); } finally { store.close(); } });
+  await page.evaluate(async () => { const store = await (await import('./src/star-map-store.mjs')).openStarMapStore(); try { await store.backup(); } finally { store.close(); } });
 });
 
 test('canvas mouse and keyboard navigation preserve graph and save its separate layout', { timeout: 60000 }, async t => {
@@ -254,7 +254,7 @@ test('undo retains unrelated edits and refuses conflicts with later modification
   await openDrawer(page, 'inspector');
   page.once('dialog', dialog => dialog.accept()); await page.locator('[data-delete-link="link:four"]').click(); await waitText(page, '#network-status', '删除链接已保存');
   await page.evaluate(async () => {
-    const store = await (await import('./star-map-store.mjs')).openStarMapStore(), model = await import('./star-map.mjs'), current = await store.read();
+    const store = await (await import('./src/star-map-store.mjs')).openStarMapStore(), model = await import('./src/star-map.mjs'), current = await store.read();
     await store.commit(current.headRevisionId, graph => model.addStarType(graph, '另一页新增', 'type:unrelated')); store.close();
   });
   await closeDrawers(page); await openStageMenu(page);
@@ -264,7 +264,7 @@ test('undo retains unrelated edits and refuses conflicts with later modification
   await closeDrawers(page); await openDrawer(page, 'inspector');
   page.once('dialog', dialog => dialog.accept()); await page.locator('[data-delete-link="link:four"]').click(); await waitText(page, '#network-status', '删除链接已保存');
   await page.evaluate(async () => {
-    const store = await (await import('./star-map-store.mjs')).openStarMapStore(), model = await import('./star-map.mjs'), current = await store.read();
+    const store = await (await import('./src/star-map-store.mjs')).openStarMapStore(), model = await import('./src/star-map.mjs'), current = await store.read();
     await store.commit(current.headRevisionId, graph => model.addStarLink(graph, { source: 'toefl', word: 'energetic' }, { source: 'sat', word: 'quiet' }, 'type:antonym', 'link:replacement')); store.close();
   });
   saved = await read(page); await closeDrawers(page); await openStageMenu(page); await page.locator('#undo-network').click(); await waitText(page, '#network-status', '不能撤销'); assert.deepEqual(await read(page), saved);
@@ -309,7 +309,7 @@ test('v1 database upgrade retains graph history and adds separate views without 
   const { page } = await setup(t, { legacy: true });
   const current = await read(page); assert.equal(current.graphId, 'legacy-root'); assert.ok(current.graph.links.some(link => link.id === 'link:legacy'));
   const outcome = await page.evaluate(async () => {
-    const store = await (await import('./star-map-store.mjs')).openStarMapStore(), record = await store.read();
+    const store = await (await import('./src/star-map-store.mjs')).openStarMapStore(), record = await store.read();
     try {
       // The live page may already have persisted its initial cell; the saved cell must remain stable.
       const firstView = await store.saveView(record.graphId, { positions: { 'group:vigorous': { col: 7, row: 2 } }, camera: { x: 10, y: 20, scale: 1 } });

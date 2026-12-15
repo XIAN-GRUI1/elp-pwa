@@ -8,16 +8,22 @@ const { chromium } = require('playwright');
 
 test('redirected shell pages open under Service Worker control online and offline', { timeout: 90000 }, async () => {
   const root = path.resolve(__dirname, '..');
-  const oldWorker = execFileSync('git', ['show', '2c1566c:service-worker.js'], { cwd: root });
+  const oldRevision = '2c1566c';
+  const oldFiles = new Map();
   let upgraded = false;
   const server = http.createServer((req, res) => {
     let name = decodeURIComponent(new URL(req.url, 'http://localhost').pathname).replace(/^\/+/, '') || 'index.html';
     if (['star-map.html', 'three-preview.html'].includes(name)) return res.writeHead(308, { Location: '/' + name.slice(0, -5) }).end();
     if (['star-map', 'three-preview'].includes(name)) name += '.html';
-    if (name === 'service-worker.js' && !upgraded) return res.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store' }).end(oldWorker);
     const file = path.resolve(root, name);
     if (!file.startsWith(root + path.sep)) return res.writeHead(403).end();
     const type = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png' }[path.extname(file)] || 'application/octet-stream';
+    if (!upgraded) {
+      try {
+        if (!oldFiles.has(name)) oldFiles.set(name, execFileSync('git', ['show', `${oldRevision}:${name}`], { cwd: root, maxBuffer: 50000000, stdio: ['ignore', 'pipe', 'ignore'] }));
+        return res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' }).end(oldFiles.get(name));
+      } catch { return res.writeHead(404).end(); }
+    }
     fs.readFile(file, (err, data) => err ? res.writeHead(404).end() : res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' }).end(data));
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));

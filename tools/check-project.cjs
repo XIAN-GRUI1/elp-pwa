@@ -22,6 +22,7 @@ function listScriptFiles(dir, recursive = false) {
 function checkSyntax() {
   const files = [
     ...listScriptFiles(root, false),
+    ...listScriptFiles(path.join(root, "src"), true),
     ...listScriptFiles(path.join(root, "tools"), false),
     ...listScriptFiles(path.join(root, "tests"), true)
   ];
@@ -65,7 +66,7 @@ function collectRuntimeModules() {
     ];
     for (const pattern of patterns) {
       for (const match of code.matchAll(pattern)) {
-        const next = match[1];
+        const next = path.posix.normalize(path.posix.join(path.posix.dirname(rel), match[1]));
         if (!visited.has(next)) queue.push(next);
       }
     }
@@ -97,8 +98,8 @@ function extractStringArray(source, pattern, label) {
 }
 
 function checkStorageKeyParity() {
-  const appSource = fs.readFileSync(path.join(root, "app.js"), "utf8");
-  const restoreSource = fs.readFileSync(path.join(root, "unified-restore.mjs"), "utf8");
+  const appSource = fs.readFileSync(path.join(root, "src", "app.js"), "utf8");
+  const restoreSource = fs.readFileSync(path.join(root, "src", "unified-restore.mjs"), "utf8");
   const constMap = new Map([...appSource.matchAll(/const ([A-Z0-9_]+_KEY) = "([^"]+)";/g)].map(m => [m[1], m[2]]));
 
   const resolveList = (pattern, label) => {

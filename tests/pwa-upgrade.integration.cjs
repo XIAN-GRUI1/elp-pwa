@@ -73,9 +73,9 @@ test('v38 to working tree upgrade preserves records and vocabulary then opens of
     for (const key of ['elp-events-v1', 'elp-progress-v1', 'elp-private-words-v1']) assert.deepEqual(JSON.parse(after.local[key]), JSON.parse(before.local[key]), key);
     for (const key of ['elp-direction-v1', 'elp-theme-v1', 'elp-device-id-v1']) assert.equal(after.local[key], before.local[key], key);
     assert.ok(before.data.every(url => after.data.includes(url)));
-    assert.equal(await page.locator('script[src="app.js"]').getAttribute('type'), 'module');
-    const imports = [...fs.readFileSync(path.join(root, 'app.js'), 'utf8').matchAll(/from "\.\/([^\"]+\.mjs)"/g)].map(match => match[1]);
-    for (const file of imports) assert.equal(await page.evaluate(async file => Boolean(await caches.match(`./${file}`)), file), true, file);
+    assert.equal(await page.locator('script[src="src/app.js"]').getAttribute('type'), 'module');
+    const imports = [...fs.readFileSync(path.join(root, 'src', 'app.js'), 'utf8').matchAll(/from "\.\/([^\"]+\.mjs)"/g)].map(match => match[1]);
+    for (const file of imports) assert.equal(await page.evaluate(async file => Boolean(await caches.match(`./src/${file}`)), file), true, file);
     await context.setOffline(true);
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => document.querySelector('#load-status').textContent === '词库已就绪');

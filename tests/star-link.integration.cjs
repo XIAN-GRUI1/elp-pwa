@@ -41,10 +41,10 @@ async function setup(t, { viewport = { width: 1280, height: 850 }, offline = fal
   return { page, context, url, flags };
 }
 async function record(page) {
-  return page.evaluate(async () => { const store = await (await import('./star-map-store.mjs')).openStarMapStore(); try { return await store.read(); } finally { store.close(); } });
+  return page.evaluate(async () => { const store = await (await import('./src/star-map-store.mjs')).openStarMapStore(); try { return await store.read(); } finally { store.close(); } });
 }
 async function backup(page) {
-  return page.evaluate(async () => { const store = await (await import('./star-map-store.mjs')).openStarMapStore(); try { return await store.backup(); } finally { store.close(); } });
+  return page.evaluate(async () => { const store = await (await import('./src/star-map-store.mjs')).openStarMapStore(); try { return await store.backup(); } finally { store.close(); } });
 }
 async function waitText(page, selector, text) {
   await page.waitForFunction(({ selector, text }) => document.querySelector(selector).textContent.includes(text), { selector, text });
@@ -104,7 +104,7 @@ for (const width of [390, 1280]) test(`link creation, custom types, missing-word
   await page.locator('.star-data-panel summary').click();
   const download = page.waitForEvent('download'); await page.locator('#export-star-map').click();
   const exported = JSON.parse(fs.readFileSync(await (await download).path(), 'utf8'));
-  const { validateStarBackup } = await import('../star-map-store.mjs'); validateStarBackup(exported);
+  const { validateStarBackup } = await import('../src/star-map-store.mjs'); validateStarBackup(exported);
   const protectedRecord = await record(page), damaged = structuredClone(exported); damaged.record.graph.links = [];
   await page.locator('#star-map-file').setInputFiles({ name: 'damaged.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(damaged)) });
   await waitText(page, '#star-backup-status', '不一致'); assert.deepEqual(await record(page), protectedRecord);
@@ -152,7 +152,7 @@ test('star modules and linking remain available after a cached offline restart',
   const { page, context } = await setup(t, { offline: true });
   await page.evaluate(() => navigator.serviceWorker.ready); await page.reload();
   await page.waitForFunction(() => !!navigator.serviceWorker.controller); await waitText(page, '#load-status', '词库已就绪');
-  const cached = await page.evaluate(async () => { const names = await caches.keys(); const shell = await caches.open(names.find(name => name.startsWith('elp-pwa-shell-'))); return Promise.all(['star-map.mjs', 'star-map-store.mjs', 'star-link-ui.mjs'].map(file => shell.match(new URL(file, location.href).href).then(Boolean))); });
+  const cached = await page.evaluate(async () => { const names = await caches.keys(); const shell = await caches.open(names.find(name => name.startsWith('elp-pwa-shell-'))); return Promise.all(['src/star-map.mjs', 'src/star-map-store.mjs', 'src/star-link-ui.mjs'].map(file => shell.match(new URL(file, location.href).href).then(Boolean))); });
   assert.deepEqual(cached, [true, true, true]);
   await context.setOffline(true); await page.reload(); await waitText(page, '#load-status', '词库已就绪');
   for (const source of ['postgrad', 'toefl', 'sat']) await page.locator(`[data-library="${source}"]`).uncheck();
@@ -164,10 +164,10 @@ test('star modules and linking remain available after a cached offline restart',
 test('private spelling migration rolls back failed writes and recovers interrupted commits', { timeout: 90000 }, async t => {
   const { page } = await setup(t);
   await page.evaluate(async energetic => {
-    const { normalizePrivateWord } = await import('./private-words.mjs');
-    const { addStarLink } = await import('./star-map.mjs');
+    const { normalizePrivateWord } = await import('./src/private-words.mjs');
+    const { addStarLink } = await import('./src/star-map.mjs');
     const old = normalizePrivateWord({ word: 'privatealpha', meaning: '原词释义', createdAt: 1, updatedAt: 1 });
-    const store = await (await import('./star-map-store.mjs')).openStarMapStore();
+    const store = await (await import('./src/star-map-store.mjs')).openStarMapStore();
     const current = await store.read();
     await store.commit(current.headRevisionId, graph => addStarLink(graph, { ...old, source: 'private' }, { ...energetic, source: 'toefl' }, 'type:synonym', 'link:stable-private'));
     localStorage.setItem('elp-private-words-v1', JSON.stringify([old])); store.close();
@@ -210,8 +210,8 @@ test('private spelling migration rolls back failed writes and recovers interrupt
   // Crash after IDB commit: the original local mirror is completed from the journal.
   await page.evaluate(async before => {
     const replacement = { ...JSON.parse(before)[0], word: 'recoveredword' }, after = JSON.stringify([replacement]);
-    const store = await (await import('./star-map-store.mjs')).openStarMapStore(), current = await store.read();
-    const { renamePrivateStarEntry } = await import('./star-map.mjs');
+    const store = await (await import('./src/star-map-store.mjs')).openStarMapStore(), current = await store.read();
+    const { renamePrivateStarEntry } = await import('./src/star-map.mjs');
     const next = await store.commit(current.headRevisionId, graph => renamePrivateStarEntry(graph, 'renamedword', replacement));
     localStorage.setItem('elp-star-private-journal-v1', JSON.stringify({ version: 1, revisionId: next.headRevisionId, before, after })); store.close();
   }, before);
@@ -219,7 +219,7 @@ test('private spelling migration rolls back failed writes and recovers interrupt
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('elp-private-words-v1'))[0].word), 'recoveredword');
   assert.equal(await page.evaluate(() => localStorage.getItem('elp-star-private-journal-v1')), null);
   assert.ok((await record(page)).graph.links.some(link => link.id === 'link:stable-private' && [link.fromId, link.toId].includes('entry:private:recoveredword')));
-  (await import('../star-map-store.mjs')).validateStarBackup(await backup(page));
+  (await import('../src/star-map-store.mjs')).validateStarBackup(await backup(page));
 });
 
 test('a stale tab cannot overwrite a newer graph or restore conflicting history IDs', { timeout: 60000 }, async t => {
@@ -227,20 +227,20 @@ test('a stale tab cannot overwrite a newer graph or restore conflicting history 
   await second.goto(url); await waitText(second, '#load-status', '词库已就绪');
   const old = await record(second);
   await page.evaluate(async () => {
-    const store = await (await import('./star-map-store.mjs')).openStarMapStore(), current = await store.read();
-    const { addStarType } = await import('./star-map.mjs');
+    const store = await (await import('./src/star-map-store.mjs')).openStarMapStore(), current = await store.read();
+    const { addStarType } = await import('./src/star-map.mjs');
     await store.commit(current.headRevisionId, graph => addStarType(graph, '页面一新增', 'type:first-tab')); store.close();
   });
   const message = await second.evaluate(async oldHead => {
-    const store = await (await import('./star-map-store.mjs')).openStarMapStore();
-    try { const { addStarType } = await import('./star-map.mjs'); await store.commit(oldHead, graph => addStarType(graph, '过期页面新增', 'type:stale')); }
+    const store = await (await import('./src/star-map-store.mjs')).openStarMapStore();
+    try { const { addStarType } = await import('./src/star-map.mjs'); await store.commit(oldHead, graph => addStarType(graph, '过期页面新增', 'type:stale')); }
     catch (error) { return error.message; } finally { store.close(); }
   }, old.headRevisionId);
   assert.match(message, /其他页面更新/);
   const saved = await record(page); assert.ok(saved.graph.types.some(type => type.id === 'type:first-tab')); assert.ok(!saved.graph.types.some(type => type.id === 'type:stale'));
   const payload = await backup(page); payload.history[0].createdAt += 1;
   const rejected = await page.evaluate(async ({ payload, head }) => {
-    const store = await (await import('./star-map-store.mjs')).openStarMapStore();
+    const store = await (await import('./src/star-map-store.mjs')).openStarMapStore();
     try { await store.restore(head, payload); return ''; } catch (error) { return error.message; } finally { store.close(); }
   }, { payload, head: saved.headRevisionId });
   assert.match(rejected, /相同历史编号/); assert.deepEqual(await record(page), saved);

@@ -21,15 +21,15 @@ async function setup(t, width = 1280) {
 }
 async function ready(page){await page.waitForFunction(()=>document.querySelector('#load-status').textContent==='词库已就绪');}
 async function waitText(page,id,value){await page.waitForFunction(({id,value})=>document.querySelector(id).textContent.includes(value),{id,value});}
-async function graph(page){return page.evaluate(async()=>{const store=await(await import('./star-map-store.mjs')).openStarMapStore();try{return await store.read();}finally{store.close();}});}
+async function graph(page){return page.evaluate(async()=>{const store=await(await import('./src/star-map-store.mjs')).openStarMapStore();try{return await store.read();}finally{store.close();}});}
 async function snapshot(page){return page.evaluate(()=>({...localStorage}));}
 async function exportFull(page){const waiting=page.waitForEvent('download');await page.locator('#export-learning-data').click();const file=await waiting;return JSON.parse(fs.readFileSync(await file.path(),'utf8'));}
 async function seed(page){
- await page.evaluate(async()=>{const model=await import('./star-map.mjs'),store=await(await import('./star-map-store.mjs')).openStarMapStore(),current=await store.read();await store.commit(current.headRevisionId,g=>model.addStarLink(g,{word:'vigorous',source:'cet6'},{word:'energetic',source:'cet6'},'type:synonym','link:base'));store.close();});
+ await page.evaluate(async()=>{const model=await import('./src/star-map.mjs'),store=await(await import('./src/star-map-store.mjs')).openStarMapStore(),current=await store.read();await store.commit(current.headRevisionId,g=>model.addStarLink(g,{word:'vigorous',source:'cet6'},{word:'energetic',source:'cet6'},'type:synonym','link:base'));store.close();});
  return exportFull(page);
 }
 async function branch(page,base,action){return page.evaluate(async({base,action})=>{
- const model=await import('./star-map.mjs'),{graphChanges}=await import('./star-map-store.mjs');const payload=structuredClone(base),star=payload.records.starMap,previous=star.record.graph;let next=structuredClone(previous);
+ const model=await import('./src/star-map.mjs'),{graphChanges}=await import('./src/star-map-store.mjs');const payload=structuredClone(base),star=payload.records.starMap,previous=star.record.graph;let next=structuredClone(previous);
  if(action==='delete')next=model.deleteStarLink(next,'link:base');
  else if(action==='change')next=model.changeStarLinkType(next,'link:base','type:antonym');
  else if(action==='add-type')next=model.addStarType(next,'外部新增','type:remote');
@@ -49,13 +49,13 @@ test('unified v3 export, exact replacement, explicit empty map, damage and legac
  const before=await graph(page),storage=await snapshot(page),corrupt=structuredClone(base);corrupt.records.starMap.record.graph.links=[];
  await page.locator('#learning-data-file').setInputFiles({name:'bad.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(corrupt))});await waitText(page,'#data-backup-status','不一致');assert.deepEqual(await graph(page),before);assert.deepEqual(await snapshot(page),storage);
  const legacy={format:'elp-learning-data',version:2,records:{progress:{},events:[]}};await importFull(page,legacy);await waitText(page,'#data-backup-status','已导入');assert.deepEqual(await graph(page),before);
- const empty=await page.evaluate(async base=>{const graph=(await import('./star-map.mjs')).createStarMap(),id=crypto.randomUUID();return{...base,records:{...base.records,starMap:{format:'elp-star-map-backup',version:2,record:{format:'elp-star-map-state',version:1,graphId:id,headRevisionId:id,graph},history:[{id,graphId:id,parents:[],checkpoint:graph}]}}};},base);
+ const empty=await page.evaluate(async base=>{const graph=(await import('./src/star-map.mjs')).createStarMap(),id=crypto.randomUUID();return{...base,records:{...base.records,starMap:{format:'elp-star-map-backup',version:2,record:{format:'elp-star-map-state',version:1,graphId:id,headRevisionId:id,graph},history:[{id,graphId:id,parents:[],checkpoint:graph}]}}};},base);
  await importFull(page,empty);await waitText(page,'#data-backup-status','已导入');assert.equal((await graph(page)).graph.groups.length,0);
 });
 
 test('three-way preview propagates unilateral changes and retains merge ancestry after repeated imports', {timeout:60000}, async t=>{
  const {page}=await setup(t),base=await seed(page),incoming=await branch(page,base,'add-type');
- await page.evaluate(async()=>{const store=await(await import('./star-map-store.mjs')).openStarMapStore(),m=await import('./star-map.mjs'),current=await store.read();await store.commit(current.headRevisionId,g=>m.deleteStarLink(g,'link:base'));store.close();});
+ await page.evaluate(async()=>{const store=await(await import('./src/star-map-store.mjs')).openStarMapStore(),m=await import('./src/star-map.mjs'),current=await store.read();await store.commit(current.headRevisionId,g=>m.deleteStarLink(g,'link:base'));store.close();});
  await openMerge(page,incoming);assert.equal(await page.locator('#merge-confirm').isDisabled(),false);await confirmMerge(page);
  const merged=await exportFull(page);assert.equal(merged.records.starMap.record.graph.links.length,0);assert.ok(merged.records.starMap.record.graph.types.some(type=>type.id==='type:remote'));assert.ok(merged.records.starMap.history.some(revision=>revision.parents.length===2));
  await openMerge(page,incoming);await confirmMerge(page);assert.equal((await graph(page)).graph.links.length,0);
@@ -63,7 +63,7 @@ test('three-way preview propagates unilateral changes and retains merge ancestry
 
 test('mobile conflict UI demands an explicit delete-modify decision and preserves both branches', {timeout:60000}, async t=>{
  const {page}=await setup(t,390),base=await seed(page),incoming=await branch(page,base,'change');
- await page.evaluate(async()=>{const store=await(await import('./star-map-store.mjs')).openStarMapStore(),m=await import('./star-map.mjs'),current=await store.read();await store.commit(current.headRevisionId,g=>m.deleteStarLink(g,'link:base'));store.close();});
+ await page.evaluate(async()=>{const store=await(await import('./src/star-map-store.mjs')).openStarMapStore(),m=await import('./src/star-map.mjs'),current=await store.read();await store.commit(current.headRevisionId,g=>m.deleteStarLink(g,'link:base'));store.close();});
  const before=await graph(page);await openMerge(page,incoming);assert.equal(await page.locator('#merge-confirm').isDisabled(),true);assert.deepEqual(await graph(page),before);
  if(process.env.STAR_SCREENSHOT_DIR)await page.screenshot({path:path.join(process.env.STAR_SCREENSHOT_DIR,'star-merge-mobile.png')});
  await chooseAll(page,'incoming');assert.equal(await page.locator('#merge-confirm').isDisabled(),false);assert.ok(await page.locator('#merge-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1));await confirmMerge(page);
@@ -97,7 +97,7 @@ test('startup completes or rolls back unified restore according to committed rev
  const {page}=await setup(t);await seed(page);
  const before=await page.evaluate(()=>localStorage.getItem('elp-private-words-v1'));
  for(const committed of [false,true]){
-  await page.evaluate(async({before,committed})=>{let revisionId='uncommitted';if(committed){const store=await(await import('./star-map-store.mjs')).openStarMapStore(),current=await store.read(),next=await store.commit(current.headRevisionId,g=>g);revisionId=next.headRevisionId;store.close();}const after=JSON.stringify([{word:'recovered',translations:[{translation:'恢复'}]}]),event={eventId:'recovery-event',timestamp:1700000000000,word:'vigorous',source:'cet6',rating:'easy',mode:'learn',localDay:'2023-11-15',timezoneOffsetMinutes:480,deviceId:'recovery'};localStorage.setItem('elp-restore-journal-v1',JSON.stringify({version:2,revisionId,before:[['elp-private-words-v1',before],['elp-events-v1',localStorage.getItem('elp-events-v1')]],after:[['elp-private-words-v1',after],['elp-events-v1',JSON.stringify([event])]]}));if(!committed)localStorage.setItem('elp-private-words-v1',after);},{before,committed});
+  await page.evaluate(async({before,committed})=>{let revisionId='uncommitted';if(committed){const store=await(await import('./src/star-map-store.mjs')).openStarMapStore(),current=await store.read(),next=await store.commit(current.headRevisionId,g=>g);revisionId=next.headRevisionId;store.close();}const after=JSON.stringify([{word:'recovered',translations:[{translation:'恢复'}]}]),event={eventId:'recovery-event',timestamp:1700000000000,word:'vigorous',source:'cet6',rating:'easy',mode:'learn',localDay:'2023-11-15',timezoneOffsetMinutes:480,deviceId:'recovery'};localStorage.setItem('elp-restore-journal-v1',JSON.stringify({version:2,revisionId,before:[['elp-private-words-v1',before],['elp-events-v1',localStorage.getItem('elp-events-v1')]],after:[['elp-private-words-v1',after],['elp-events-v1',JSON.stringify([event])]]}));if(!committed)localStorage.setItem('elp-private-words-v1',after);},{before,committed});
   await page.reload();await ready(page);assert.equal(await page.evaluate(()=>localStorage.getItem('elp-restore-journal-v1')),null);if(committed)assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('elp-private-words-v1'))[0].word),'recovered');else assert.equal(await page.evaluate(()=>localStorage.getItem('elp-private-words-v1')),before);
   const exported=await exportFull(page);assert.equal(exported.records.events.length,committed?1:0);
  }
@@ -119,10 +119,10 @@ test('private rename conflicts are previewed without reviving the old spelling',
 
 test('group removal versus new association requires a structural choice before writing', {timeout:60000}, async t=>{
  const {page}=await setup(t),base=await seed(page);
- await page.evaluate(async()=>{const store=await(await import('./star-map-store.mjs')).openStarMapStore(),m=await import('./star-map.mjs'),current=await store.read();await store.commit(current.headRevisionId,g=>m.deleteStarLink(g,'link:base'));store.close();});
+ await page.evaluate(async()=>{const store=await(await import('./src/star-map-store.mjs')).openStarMapStore(),m=await import('./src/star-map.mjs'),current=await store.read();await store.commit(current.headRevisionId,g=>m.deleteStarLink(g,'link:base'));store.close();});
  const isolated=await exportFull(page),incoming=await page.evaluate(async base=>{
-  const payload=structuredClone(base),star=payload.records.starMap,m=await import('./star-map.mjs'),{graphChanges}=await import('./star-map-store.mjs'),previous=star.record.graph,next=m.addStarLink(previous,{source:'cet6',word:'vigorous'},{source:'cet6',word:'energetic'},'type:antonym','link:new-related'),id='incoming-group-related';star.history.push({id,graphId:star.record.graphId,parents:[star.record.headRevisionId],changes:graphChanges(previous,next)});star.record={...star.record,headRevisionId:id,graph:next};return payload;
+  const payload=structuredClone(base),star=payload.records.starMap,m=await import('./src/star-map.mjs'),{graphChanges}=await import('./src/star-map-store.mjs'),previous=star.record.graph,next=m.addStarLink(previous,{source:'cet6',word:'vigorous'},{source:'cet6',word:'energetic'},'type:antonym','link:new-related'),id='incoming-group-related';star.history.push({id,graphId:star.record.graphId,parents:[star.record.headRevisionId],changes:graphChanges(previous,next)});star.record={...star.record,headRevisionId:id,graph:next};return payload;
  },isolated);
- await page.evaluate(async()=>{const store=await(await import('./star-map-store.mjs')).openStarMapStore(),m=await import('./star-map.mjs'),current=await store.read();await store.commit(current.headRevisionId,g=>m.removeIsolatedStarGroup(g,'group:vigorous'));store.close();});
+ await page.evaluate(async()=>{const store=await(await import('./src/star-map-store.mjs')).openStarMapStore(),m=await import('./src/star-map.mjs'),current=await store.read();await store.commit(current.headRevisionId,g=>m.removeIsolatedStarGroup(g,'group:vigorous'));store.close();});
  const before=await graph(page);await openMerge(page,incoming);assert.match(await page.locator('#merge-star-preview').textContent(),/移除词群与关联变化冲突/);assert.equal(await page.locator('#merge-confirm').isDisabled(),true);assert.deepEqual(await graph(page),before);await chooseAll(page,'incoming');await confirmMerge(page);assert.equal((await graph(page)).graph.groups.length,2);assert.equal((await graph(page)).graph.links[0].id,'link:new-related');
 });

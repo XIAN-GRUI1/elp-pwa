@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { privateWordKey, normalizePrivateWord, normalizePrivateWordList, mergePrivateWordLists, parsePrivateTabular, parsePrivateJson } from "../private-words.mjs";
+import { privateWordKey, normalizePrivateWord, normalizePrivateWordList, mergePrivateWordLists, parsePrivateTabular, parsePrivateJson } from "../src/private-words.mjs";
 
 assert.equal(privateWordKey("  ＨｅＬＬＯ  "), "hello");
 const word = normalizePrivateWord({ word: " Hello ", meaning: "你好；问候", type: "n.", phrases: "say hello | 打招呼", createdAt: 1, updatedAt: 2 });

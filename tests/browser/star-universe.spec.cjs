@@ -2,7 +2,7 @@ const { test, expect } = require('@playwright/test');
 const ready = page => expect(page.locator('#star-universe')).toHaveAttribute('data-state', 'ready');
 async function seedReal(page) {
   await page.evaluate(async () => {
-    const v = await import('./vocabulary.mjs'), m = await import('./star-map.mjs'), { openStarMapStore } = await import('./star-map-store.mjs');
+    const v = await import('./src/vocabulary.mjs'), m = await import('./src/star-map.mjs'), { openStarMapStore } = await import('./src/star-map-store.mjs');
     const data = { private: [] }, statuses = { private: 'loaded' };
     await Promise.all(Object.entries(v.LIBRARIES).filter(([id]) => id !== 'private').map(async ([id]) => { data[id] = await v.loadBuiltInLibrary(id, fetch); statuses[id] = 'loaded'; }));
     const from = { ...data.cet6.find(entry => entry.word === 'vigorous'), source: 'cet6' }, to = { ...data.toefl.find(entry => entry.word === 'energetic'), source: 'toefl' };
@@ -13,7 +13,7 @@ async function seedReal(page) {
   await page.locator('.stage-menu summary').click(); await page.locator('#refresh-network').click(); await page.locator('.stage-menu summary').click();
   await page.locator('#sidebar-toggle').click(); await expect(page.locator('#group-count')).toHaveText('2');
 }
-async function read(page) { return page.evaluate(async () => { const store = await (await import('./star-map-store.mjs')).openStarMapStore(); try { return await store.read(); } finally { store.close(); } }); }
+async function read(page) { return page.evaluate(async () => { const store = await (await import('./src/star-map-store.mjs')).openStarMapStore(); try { return await store.read(); } finally { store.close(); } }); }
 
 test('real vocabulary uses the 3D view and shares selection, members and filtering with flat', async ({ page }, testInfo) => {
   const errors = []; page.on('pageerror', error => errors.push(error.message)); await page.emulateMedia({ reducedMotion: 'reduce' });

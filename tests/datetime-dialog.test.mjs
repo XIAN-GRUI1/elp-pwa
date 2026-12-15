@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { parseDateTimeInput } from "../datetime-dialog.mjs";
+import { parseDateTimeInput } from "../src/datetime-dialog.mjs";
 
 const valid = parseDateTimeInput("2026-09-18", "22:14");
 assert.ok(valid instanceof Date);

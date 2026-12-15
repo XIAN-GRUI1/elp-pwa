@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stableUniverseLayout, universeFocus } from '../star-universe-layout.mjs';
-import { createStarMap, addStarLink, deleteStarLink, removeIsolatedStarGroup } from '../star-map.mjs';
+import { stableUniverseLayout, universeFocus } from '../src/star-universe-layout.mjs';
+import { createStarMap, addStarLink, deleteStarLink, removeIsolatedStarGroup } from '../src/star-map.mjs';
 const word = value => ({ word: value, source: 'cet6' });
 const dist = (a, b) => Math.hypot(...a.map((value, i) => value - b[i]));
 function graphFixture() {

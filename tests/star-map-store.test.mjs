@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createStarMap, addStarLink, renamePrivateStarEntry, deleteStarLink } from "../star-map.mjs";
-import { graphChanges, replayChanges, validateStarBackup } from "../star-map-store.mjs";
+import { createStarMap, addStarLink, renamePrivateStarEntry, deleteStarLink } from "../src/star-map.mjs";
+import { graphChanges, replayChanges, validateStarBackup } from "../src/star-map-store.mjs";
 
 function fixture() {
   const original = createStarMap();

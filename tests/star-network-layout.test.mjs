@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { stableStarLayout, starPosition, CELL_HEIGHT, CELL_WIDTH } from "../star-network-layout.mjs";
-import { createStarMap, addStarLink, deleteStarLink, removeIsolatedStarGroup } from "../star-map.mjs";
+import { stableStarLayout, starPosition, CELL_HEIGHT, CELL_WIDTH } from "../src/star-network-layout.mjs";
+import { createStarMap, addStarLink, deleteStarLink, removeIsolatedStarGroup } from "../src/star-map.mjs";
 const a = { source: "cet6", word: "vigorous" }, b = { source: "toefl", word: "energetic" }, c = { source: "sat", word: "quiet" };
 test("layout survives filtering, link additions, removal and undo without moving retained groups", () => {
   const graph = addStarLink(createStarMap(), a, b, "type:synonym", "link:one"), layout = stableStarLayout(graph);

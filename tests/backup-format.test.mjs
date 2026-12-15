@@ -1,7 +1,7 @@
-import { createStarMap } from "../star-map.mjs";
+import { createStarMap } from "../src/star-map.mjs";
 import assert from "node:assert/strict";
-import { buildBackupPayload, normalizeBackupData } from "../backup-format.mjs";
-import { WEIGHT_PRESETS } from "../vocabulary.mjs";
+import { buildBackupPayload, normalizeBackupData } from "../src/backup-format.mjs";
+import { WEIGHT_PRESETS } from "../src/vocabulary.mjs";
 
 const event = { eventId: "event-1", timestamp: 1700000000000, word: "energy", source: "cet6", rating: "easy", mode: "learn", localDay: "2023-11-15", timezoneOffsetMinutes: 480, deviceId: "device-1" };
 const progress = { "cet6:energy": { word: "energy", source: "cet6", seen: 1, correct: 1, wrong: 0, skipped: 0, due: 1, last: "2023-11-15", rating: "easy" } };

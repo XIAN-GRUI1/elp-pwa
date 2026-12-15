@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { buildMergePlan, mergeEventLists } from "../backup-merge.mjs";
+import { buildMergePlan, mergeEventLists } from "../src/backup-merge.mjs";
 
 const event = (eventId, timestamp, rating, mode = "learn") => ({ eventId, timestamp, word: "energy", source: "cet6", rating, mode, localDay: "2026-01-01", timezoneOffsetMinutes: 480, deviceId: "device-a" });
 const one = event("one", 1000, "easy");

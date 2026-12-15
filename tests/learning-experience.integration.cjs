@@ -82,8 +82,8 @@ test("learning experience upgrades: SRS intervals, speech, shared etymology, and
 
     // 1. Seed a star link between cet6:vigorous and cet6:energetic and verify anti-spoiler + card recall + deep-link.
     await page.evaluate(async () => {
-      const model = await import("./star-map.mjs");
-      const store = await (await import("./star-map-store.mjs")).openStarMapStore();
+      const model = await import("./src/star-map.mjs");
+      const store = await (await import("./src/star-map-store.mjs")).openStarMapStore();
       try {
         const record = await store.read();
         await store.commit(record.headRevisionId, graph => model.addStarLink(graph,

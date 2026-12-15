@@ -40,7 +40,7 @@ test(`learning lookup, scoring, continuation and mode switching ${viewport.width
     });
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     await page.waitForFunction(() => document.querySelector('#load-status').textContent === '词库已就绪', null, { timeout: 30000 });
-    const lookup = await page.evaluate(async () => (await import('./app.js')).queryAllVocabulary(' FIXTUREWORD00 '));
+    const lookup = await page.evaluate(async () => (await import('./src/app.js')).queryAllVocabulary(' FIXTUREWORD00 '));
     assert.equal(lookup.complete, true);
     assert.deepEqual(lookup.matches.map(item => item.source), ['cet6']);
     await page.locator('#reveal-button').click();

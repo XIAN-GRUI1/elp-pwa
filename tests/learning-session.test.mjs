@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { captureLookupSession, restoreLookupSession } from "../learning-session.mjs";
+import { captureLookupSession, restoreLookupSession } from "../src/learning-session.mjs";
 
 const session = { mode: "learn", queue: [{ word: "one" }, { word: "two" }], queueDirections: ["en-zh", "zh-en"], position: 1, revealed: true, quizAnswered: false, currentRated: false, lookupContext: null };
 const saved = captureLookupSession(session);

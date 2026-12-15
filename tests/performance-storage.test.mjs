@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { libraryContentSignature, buildLibrarySearchRecords, searchScore, matchedSearchEntries } from "../search.mjs";
-import { createDataClient } from "../data-client.mjs";
-import { reconcileLearningRecords } from "../learning-store.mjs";
+import { libraryContentSignature, buildLibrarySearchRecords, searchScore, matchedSearchEntries } from "../src/search.mjs";
+import { createDataClient } from "../src/data-client.mjs";
+import { reconcileLearningRecords } from "../src/learning-store.mjs";
 
 const sampleA = [
   { word: "vigorous", translations: [{ translation: "精力充沛的", type: "adj." }], phrases: [{ phrase: "vigorous effort", translation: "积极努力" }], sentences: [{ sentence: "A vigorous debate followed.", translation: "随后展开了激烈辩论。" }] },

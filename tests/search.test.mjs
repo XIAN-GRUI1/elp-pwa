@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { normalizeSearchText, searchFields, searchScore, matchingSearchSources, matchedSearchEntries } from "../search.mjs";
+import { normalizeSearchText, searchFields, searchScore, matchingSearchSources, matchedSearchEntries } from "../src/search.mjs";
 
 const words = [
   { word: "vigorous", translations: [{ translation: "精力充沛；有活力" }], phrases: [{ phrase: "vigorous exercise", translation: "剧烈运动" }] },

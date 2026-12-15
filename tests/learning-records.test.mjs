@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { normalizeEvent, normalizeEventList, progressStorageKey, normalizeProgressMap, progressRecordParts } from "../learning-records.mjs";
+import { normalizeEvent, normalizeEventList, progressStorageKey, normalizeProgressMap, progressRecordParts } from "../src/learning-records.mjs";
 
 assert.equal(progressStorageKey("cet6", "word"), "cet6:word");
 assert.equal(progressStorageKey("", "word"), "_legacy:word");

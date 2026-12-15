@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { createStarMap, addStarLink, addStarType } from "../star-map.mjs";
-import { linkedWordsForCard } from "../star-card-links.mjs";
-import { sharedEtymologyFor } from "../vocabulary.mjs";
+import { createStarMap, addStarLink, addStarType } from "../src/star-map.mjs";
+import { linkedWordsForCard } from "../src/star-card-links.mjs";
+import { sharedEtymologyFor } from "../src/vocabulary.mjs";
 
 let graph = createStarMap();
 graph = addStarType(graph, "易混淆", "type:confuse");

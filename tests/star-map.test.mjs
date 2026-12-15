@@ -5,7 +5,7 @@ import {
   addStarType, renameStarType, addStarLink, changeStarLinkType,
   deleteStarLink, removeIsolatedStarGroup, refreshStarMapMembers,
   resolveStarEntry, projectStarMap, previewPrivateStarRename, renamePrivateStarEntry
-} from "../star-map.mjs";
+} from "../src/star-map.mjs";
 
 const synonym = "type:synonym", antonym = "type:antonym";
 const vigorous = { source: "cet6", word: "vigorous", translations: [{ translation: "有活力的", type: "adj." }], phonetics: { us: "ˈvɪɡərəs" }, sourceBooks: ["CET6"] };
@@ -238,7 +238,7 @@ test("projections and successful transitions cannot mutate the graph supplied by
 
 test("current bundled vocabulary can supply real endpoints and cross-library members", async () => {
   const { readFile } = await import("node:fs/promises");
-  const { LIBRARIES, CORE_LIBRARY_FILES, mergeLibraryEntries } = await import("../vocabulary.mjs");
+  const { LIBRARIES, CORE_LIBRARY_FILES, mergeLibraryEntries } = await import("../src/vocabulary.mjs");
   const data = { private: [] }, statuses = { private: "loaded" };
   await Promise.all(Object.entries(LIBRARIES).filter(([source]) => source !== "private").map(async ([source, info]) => {
     data[source] = mergeLibraryEntries(JSON.parse(await readFile(new URL(`../${CORE_LIBRARY_FILES[source] || info.file}`, import.meta.url), "utf8")));

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { DAY_MS, DEFAULT_EASE, MIN_EASE, MAX_EASE, MAX_INTERVAL_DAYS, nextReviewSchedule, replayScheduleFromEvents, formatIntervalLabel } from "../srs.mjs";
-import { buildMergePlan } from "../backup-merge.mjs";
+import { DAY_MS, DEFAULT_EASE, MIN_EASE, MAX_EASE, MAX_INTERVAL_DAYS, nextReviewSchedule, replayScheduleFromEvents, formatIntervalLabel } from "../src/srs.mjs";
+import { buildMergePlan } from "../src/backup-merge.mjs";
 
 const t0 = 1_700_000_000_000;
 

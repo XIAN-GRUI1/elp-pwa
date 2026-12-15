@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { shuffle, weightedSample, queueDirectionList, preserveQueueDirections } from "../learning-queue.mjs";
+import { shuffle, weightedSample, queueDirectionList, preserveQueueDirections } from "../src/learning-queue.mjs";
 
 const random = Math.random;
 try {

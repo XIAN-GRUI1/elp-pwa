@@ -6,7 +6,7 @@
   <title>ELP | 单词星网</title>
   <script>try { var t = localStorage.getItem("elp-theme-v1") === "night" ? "night" : "day"; document.documentElement.dataset.theme = t; document.querySelector('meta[name="color-scheme"]').content = t === "night" ? "dark" : "light"; document.querySelector('meta[name="theme-color"]').content = t === "night" ? "#18221e" : "#102a35"; } catch {}</script>
   <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="star-network.css">
+  <link rel="stylesheet" href="styles/star-network.css">
   <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
 </head>
 <body>
@@ -68,6 +68,6 @@
     <p id="network-link-status" class="help" role="status"></p><p class="help">词库无目标词时，可以返回学习页添加自建词后再建链。</p>
     <div class="dialog-actions"><button id="cancel-network-link" type="button">取消</button><button type="submit" id="save-network-link" class="primary">保存链接</button></div>
   </form></dialog>
-  <script type="module" src="star-network.mjs"></script><script src="pwa.js"></script>
+  <script type="module" src="src/star-network.mjs"></script><script src="src/pwa.js"></script>
 </body>
 </html>

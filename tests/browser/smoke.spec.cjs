@@ -41,8 +41,8 @@ test('star map renders concrete links and filters without removing nodes', async
   await expect(page.locator('#network-empty')).toBeVisible();
   // All writes stay inside this test's isolated browser context.
   await page.evaluate(async () => {
-    const model = await import('./star-map.mjs');
-    const store = await (await import('./star-map-store.mjs')).openStarMapStore();
+    const model = await import('./src/star-map.mjs');
+    const store = await (await import('./src/star-map-store.mjs')).openStarMapStore();
     try {
       const record = await store.read();
       await store.commit(record.headRevisionId, graph => model.addStarLink(graph,

@@ -13,7 +13,7 @@ PWA 需要通过 `https://` 或 `localhost` 打开，不能直接双击 `index.h
 
 ## 电脑本地预览
 
-双击 `start.bat`，会用系统 Python 启动本地 HTTP 服务。它只绑定 `127.0.0.1`，适合在电脑上预览 PWA；手机不能访问电脑的 `127.0.0.1`。
+双击 `tools/start.bat`（或运行 `npm run dev`），会用系统 Python 启动本地 HTTP 服务。它只绑定 `127.0.0.1`，适合在电脑上预览 PWA；手机不能访问电脑的 `127.0.0.1`。
 
 如果 8765 端口被占用，脚本会自动选择后续空闲端口。
 
@@ -29,12 +29,14 @@ PWA 的统一备份 schema 现为 v3，包含星图快照与完整变更历史�
 
 ## 目录内容
 
-- `index.html`、`app.js`、`search.mjs`、`data-worker.mjs`、`data-client.mjs`、`learning-store.mjs`、`srs.mjs`、`speech.mjs`、`star-card-links.mjs`、`timeline-ui.mjs`、`private-library-ui.mjs`、`datetime-dialog.mjs`、`spelling-ui.mjs`、`backup-ui.mjs`、`private-words.mjs`、`vocabulary.mjs`、`learning-records.mjs`、`learning-queue.mjs`、`learning-session.mjs`、`spelling.mjs`、`backup-format.mjs`、`backup-merge.mjs`、`styles.css`：学习应用；搜索、Worker 索引、IndexedDB 存储、SRS 调度、语音朗读、时间线、日期选择、拼写交互、自建词 UI、备份 UI、词库、学习记录、队列、会话和备份合并逻辑均拆分为独立模块
-- `data/`：完整词库数据，必须保留；`*-core.json` 是启动时使用的去重轻量词库索引
-- `manifest.webmanifest`：PWA 安装清单
-- `service-worker.js`：离线缓存脚本
-- `pwa.js`：注册离线缓存和安装提示
-- `icon.svg`：应用图标
+- 根目录入口与 PWA 配置：`index.html`、`star-map.html`、`three-preview.html`、`manifest.webmanifest`、`service-worker.js`、`icon.svg`、`icon-192.png`、`icon-512.png`
+- `src/`：应用与星图全部 JS/ESM 运行时模块（`app.js`、`pwa.js`、搜索、Worker 索引、IndexedDB 存储、SRS 调度、语音朗读、时间线、日期选择、拼写、自建词库、备份合并、二维/三维星图等）
+- `styles/`：样式文件（`styles.css`、`star-network.css`）
+- `data/`：完整词库、词源与例句数据，必须保留；`*-core.json` 是启动时使用的去重轻量词库索引
+- `vendor/`：本地 Three.js 浏览器运行时与许可证
+- `docs/`：设计文档、阶段验收记录与环境说明（`docs/STAR_MAP_*.md`、`docs/THREE_SETUP.md`、`docs/DESIGN_TOOLS.md`、`docs/PERFORMANCE_OPTIMIZATION_PLAN.md`）
+- `tools/`：本地启动脚本（`start.bat`、`start.ps1`）、词库导入脚本与工程检查工具
+- `tests/`：纯模块单元测试、集成回归测试与 Playwright 浏览器测试
 
 ## 当前版本
 
@@ -42,7 +44,7 @@ PWA 的统一备份 schema 现为 v3，包含星图快照与完整变更历史�
 - 学习后导出时间线会实时包含刚刚完成的词汇；手动设置结束时间后会保留该筛选范围。
 - 学习队列完成后可点击“继续学习”生成下一批词汇，无需刷新页面。
 - 快速测验答错的词会记录到页面中的“错题本”，支持点击回看、JSON 备份和清空。
-- Service Worker 应用缓存版本为 `v62`；主屏幕启动地址使用站点根路径，避免 `/index.html` 重定向导致启动失败。应用更新会保留运行时词库缓存，应用壳优先从缓存显示，四个词库的去重核心索引并行加载，短语、例句、音标和词源等详细补充数据随后并行补齐，词库合并、搜索索引与查询均通过模块 Web Worker（`data-worker.mjs`）在后台线程执行，并将版本化派生索引缓存到 IndexedDB（`learning-store.mjs`）。“入门词汇”可在词库范围中单独启用。首次访问时，页面会将 Service Worker 接管前下载的词库响应写入同一运行时缓存，避免只在内存中可用而不能离线重开；缓存空间不足时不阻止在线学习，并在浏览器控制台报告缓存失败。
+- Service Worker 应用缓存版本为 `v65`；主屏幕启动地址使用站点根路径，避免 `/index.html` 重定向导致启动失败。应用更新会保留运行时词库缓存，应用壳优先从缓存显示，四个词库的去重核心索引并行加载，短语、例句、音标和词源等详细补充数据随后并行补齐，词库合并、搜索索引与查询均通过模块 Web Worker（`src/data-worker.mjs`）在后台线程执行，并将版本化派生索引缓存到 IndexedDB（`src/learning-store.mjs`）。“入门词汇”可在词库范围中单独启用。首次访问时，页面会将 Service Worker 接管前下载的词库响应写入同一运行时缓存，避免只在内存中可用而不能离线重开；缓存空间不足时不阻止在线学习，并在浏览器控制台报告缓存失败。
 - 动态间隔复习（`srs.mjs`）：根据连续掌握情况动态增长复习间隔（3 天 → 7 天 → 19 天 → 上限 180 天），按钮实时预览下次复习时间，并兼容旧记录与备份合并重算。
 - 语音朗读（`speech.mjs`）：基于浏览器 Web Speech API，支持美音/英音切换、自动朗读开关、快捷键 `R`、拼写听写朗读与例句逐句朗读；偏好纳入统一备份。
 - 跨词库词源共享与卡片星图回显（`star-card-links.mjs`）：CET6 词源与音标自动共享给考研/TOEFL/SAT/入门/自建词库；背词卡片在揭晓答案后回显已建立的星图关联词，支持一键查阅词条或跳转 `star-map.html?group=...` 在星图中自动定位。
@@ -56,14 +58,14 @@ PWA 的统一备份 schema 现为 v3，包含星图快照与完整变更历史�
 
 ## 星图开发状态
 
-- 需求与分阶段计划见 `STAR_MAP_DESIGN.md`，前置验收见 `STAR_MAP_READINESS.md`。
-- 2026-11-13 第一阶段已新增 `star-map.mjs` 纯数据模块及 25 项星图测试：词群和具体来源身份、无向链接去重、多类型、改名、筛选聚合、孤立判定、成员更新、历史端点快照，以及自建词改拼写时保留链接 ID 的迁移与冲突预览。第一阶段设计及存储/备份接入约定见 `STAR_MAP_PHASE1.md`。
-- 第二阶段已接入单词卡片“建立链接”、全部词库具体目标选择、默认/自定义类型、缺词自建后返回，以及自建词改拼写时的链接迁移。星图事实和变更历史保存在 IndexedDB；侧栏“链接星图 · 数据”可独立导出/恢复。第二阶段实现与验收见 `STAR_MAP_PHASE2.md`。
-- 第三阶段已提供独立 `star-map.html` 二维星网：稳定布局、类型筛选、词群/成员展开、多选定位、具体链接管理、孤立群移除与撤销；学习页侧栏“链接星图 · 数据”可打开。支持平移缩放、鼠标与触屏操作、独立页面离线导航。实现及验收见 `STAR_MAP_PHASE3.md`。
-- 第四阶段已完成统一学习备份 v3、可靠共同历史的星图合并预览、自建词改名冲突和跨存储恢复；详见 `STAR_MAP_PHASE4.md`。一次导出学习数据即可携带学习记录、自建词、偏好与星图，独立星图导出/恢复入口也保留。
+- 需求与分阶段计划见 [docs/STAR_MAP_DESIGN.md](docs/STAR_MAP_DESIGN.md)，前置验收见 [docs/STAR_MAP_READINESS.md](docs/STAR_MAP_READINESS.md)。
+- 2026-11-13 第一阶段已新增 `src/star-map.mjs` 纯数据模块及 25 项星图测试：词群和具体来源身份、无向链接去重、多类型、改名、筛选聚合、孤立判定、成员更新、历史端点快照，以及自建词改拼写时保留链接 ID 的迁移与冲突预览。第一阶段设计及存储/备份接入约定见 [docs/STAR_MAP_PHASE1.md](docs/STAR_MAP_PHASE1.md)。
+- 第二阶段已接入单词卡片“建立链接”、全部词库具体目标选择、默认/自定义类型、缺词自建后返回，以及自建词改拼写时的链接迁移。星图事实和变更历史保存在 IndexedDB；侧栏“链接星图 · 数据”可独立导出/恢复。第二阶段实现与验收见 [docs/STAR_MAP_PHASE2.md](docs/STAR_MAP_PHASE2.md)。
+- 第三阶段已提供独立 `star-map.html` 二维星网：稳定布局、类型筛选、词群/成员展开、多选定位、具体链接管理、孤立群移除与撤销；学习页侧栏“链接星图 · 数据”可打开。支持平移缩放、鼠标与触屏操作、独立页面离线导航。实现及验收见 [docs/STAR_MAP_PHASE3.md](docs/STAR_MAP_PHASE3.md)。
+- 第四阶段已完成统一学习备份 v3、可靠共同历史的星图合并预览、自建词改名冲突和跨存储恢复；详见 [docs/STAR_MAP_PHASE4.md](docs/STAR_MAP_PHASE4.md)。一次导出学习数据即可携带学习记录、自建词、偏好与星图，独立星图导出/恢复入口也保留。
 - 默认进入真实三维星图，可在顶部切回二维；`star-map.html?view=flat` 可直接打开二维。WebGL2 或模块不可用时回到同页二维管理，已缓存后可离线使用。
-- 2026-11-15 按用户体验反馈调整三维：依据实际链接形成关系簇，来源需点加号主动展开且紧贴主词；选中仍触发聚焦，三维取消双击推进，详见 `STAR_MAP_CLUSTER_REVIEW.md`。
-- 当前应用壳为 v62，IndexedDB 星图数据库仍为版本 2，图事实模型为 v1，独立星图备份为 v2（兼容 v1）。三维视图（`star-universe.mjs`）已加入标签宽度缓存（消除动画帧内布局回流）、连线材质池、深空背景星场与柔光晕视觉层次；真机体验仍待实测。星图保存需要 IndexedDB 与 Web Locks，Windows Chrome/Edge 已验证。
+- 2026-11-15 按用户体验反馈调整三维：依据实际链接形成关系簇，来源需点加号主动展开且紧贴主词；选中仍触发聚焦，三维取消双击推进，详见 [docs/STAR_MAP_CLUSTER_REVIEW.md](docs/STAR_MAP_CLUSTER_REVIEW.md)。
+- 当前应用壳为 v65，IndexedDB 星图数据库仍为版本 2，图事实模型为 v1，独立星图备份为 v2（兼容 v1）。三维视图（`src/star-universe.mjs`）已加入标签宽度缓存（消除动画帧内布局回流）、连线材质池、深空背景星场与柔光晕视觉层次；真机体验仍待实测。星图保存需要 IndexedDB 与 Web Locks，Windows Chrome/Edge 已验证。
 
 ## 开发测试
 
@@ -116,7 +118,7 @@ PWA 的统一备份 schema 现为 v3，包含星图快照与完整变更历史�
 
 已从提供的源码压缩包接入 Three.js 0.187.0，浏览器资源位于 `vendor/three/`，Service Worker 会缓存核心和相机控制模块，以及真实三维视图。学习页顶部栏的“星图”入口直接进入 `star-map.html`，星图页内可切换二维星网和三维星图；`three-preview.html` 仅保留为开发验证页，不作为产品导航入口。执行 `npm.cmd run devtools:three` 可直接打开三维验证页与开发者工具；验证页使用演示关系，不写入学习或星图数据。
 
-使用方式、资源来源与复现安装见 [THREE_SETUP.md](THREE_SETUP.md)。技术预览继续使用固定样例。真实三维视图现已接入 `star-map.html`，支持展开、多选和一层聚拢；功能原型、主观验收边界见 `STAR_MAP_PHASE5.md`。关于 Figma 是否必要和替代工具，见 [DESIGN_TOOLS.md](DESIGN_TOOLS.md)。
+使用方式、资源来源与复现安装见 [docs/THREE_SETUP.md](docs/THREE_SETUP.md)。技术预览继续使用固定样例。真实三维视图现已接入 `star-map.html`，支持展开、多选和一层聚拢；功能原型、主观验收边界见 [docs/STAR_MAP_PHASE5.md](docs/STAR_MAP_PHASE5.md)。关于 Figma 是否必要和替代工具，见 [docs/DESIGN_TOOLS.md](docs/DESIGN_TOOLS.md)。
 
 ## 数据来源、隐私与免责声明
 

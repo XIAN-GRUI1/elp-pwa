@@ -17,7 +17,7 @@ async function setup(t, { width = 1440, offline = false, prefix = '', noGL = fal
       if (name.includes('etymology')) return res.end('{"entries":{}}');
       return res.end(JSON.stringify(name === 'data/cet6-core.json' ? rows : name === 'data/postgrad-core.json' ? [rows[0]] : name === 'data/toefl-core.json' ? [rows[1]] : []));
     }
-    if (missingModule && name === 'star-universe.mjs') return res.writeHead(503).end();
+    if (missingModule && name === 'src/star-universe.mjs') return res.writeHead(503).end();
     const file = path.resolve(root, name); if (!file.startsWith(root + path.sep)) return res.writeHead(403).end();
     try { res.setHeader('Content-Type', { '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png' }[path.extname(file)] || 'application/octet-stream'); res.end(fs.readFileSync(file)); }
     catch { res.writeHead(404).end(); }
@@ -52,7 +52,7 @@ async function closeDrawers(page) {
 }
 async function seed(page) {
   await page.evaluate(async rows => {
-    const m = await import('./star-map.mjs'), store = await (await import('./star-map-store.mjs')).openStarMapStore(), before = await store.read();
+    const m = await import('./src/star-map.mjs'), store = await (await import('./src/star-map-store.mjs')).openStarMapStore(), before = await store.read();
     const entry = word => ({ ...rows.find(row => row.word === word), source: 'cet6' });
     let graph = m.addStarLink(m.createStarMap(), entry('alpha'), entry('beta'), 'type:synonym', 'one');
     graph = m.addStarLink(graph, entry('beta'), entry('gamma'), 'type:antonym', 'two');
@@ -65,7 +65,7 @@ async function seed(page) {
   await page.waitForFunction(() => document.querySelector('#star-universe').dataset.groups === '5'); await settled(page);
   await closeDrawers(page);
 }
-async function read(page) { return page.evaluate(async () => { const store = await (await import('./star-map-store.mjs')).openStarMapStore(); try { const backup = await store.backup(); delete backup.exportedAt; return { record: await store.read(), backup }; } finally { store.close(); } }); }
+async function read(page) { return page.evaluate(async () => { const store = await (await import('./src/star-map-store.mjs')).openStarMapStore(); try { const backup = await store.backup(); delete backup.exportedAt; return { record: await store.read(), backup }; } finally { store.close(); } }); }
 const label = (page, word) => page.locator(`[data-universe-group="group:${word}"]`);
 const vector = (node, key) => node.getAttribute(`data-${key}`).then(JSON.parse);
 async function pose(page) { return page.locator('#star-universe').getAttribute('data-pose').then(JSON.parse); }
@@ -250,7 +250,7 @@ test('cluster layout is saved independently, unchanged by filters and restored o
   const state = await read(page); assert.deepEqual(state, beforeGraph);
   await page.waitForTimeout(500); await page.reload(); await ready(page); await page.waitForFunction(() => document.querySelector('#star-universe').dataset.groups === '5'); await settled(page);
   assert.deepEqual(await positions(), initial); assert.deepEqual(await read(page), beforeGraph);
-  const view = await page.evaluate(async () => { const store = await (await import('./star-map-store.mjs')).openStarMapStore(), graph = await store.read(); try { return await store.readUniverseView(graph.graphId); } finally { store.close(); } });
+  const view = await page.evaluate(async () => { const store = await (await import('./src/star-map-store.mjs')).openStarMapStore(), graph = await store.read(); try { return await store.readUniverseView(graph.graphId); } finally { store.close(); } });
   assert.equal(view.version, 1); assert.ok(view.signature); assert.equal(Object.keys(view.positions).length, 5);
 });
 
@@ -275,8 +275,8 @@ test('concurrent tabs adding distinct neighbors merge persisted layout without o
   const second = await context.newPage(); await second.goto(url + 'star-map.html'); await ready(second);
   await second.waitForFunction(() => document.querySelector('#star-universe').dataset.groups === '5'); await settled(second);
   const result = await page.evaluate(async () => {
-    const { stableUniverseLayout } = await import('./star-universe-layout.mjs'), m = await import('./star-map.mjs');
-    const one = await (await import('./star-map-store.mjs')).openStarMapStore(), two = await (await import('./star-map-store.mjs')).openStarMapStore();
+    const { stableUniverseLayout } = await import('./src/star-universe-layout.mjs'), m = await import('./src/star-map.mjs');
+    const one = await (await import('./src/star-map-store.mjs')).openStarMapStore(), two = await (await import('./src/star-map-store.mjs')).openStarMapStore();
     try {
       const current = await one.read(), previous = await one.readUniverseView(current.graphId);
       let graph = m.addStarLink(current.graph, { source:'cet6',word:'alpha' }, { source:'cet6',word:'delta' }, 'type:synonym', 'tab-one');

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spellingCandidates, missingSpellingPositions, normalizedSpelling, isSpellingCorrect } from "../spelling.mjs";
+import { spellingCandidates, missingSpellingPositions, normalizedSpelling, isSpellingCorrect } from "../src/spelling.mjs";
 
 const words = ["new", "seen", "legacy", "outside", "other"].map(word => ({ source: "cet6", word }));
 const events = [{ source: "cet6", word: "seen", timestamp: 150 }, { source: "cet6", word: "outside", timestamp: 99 }];

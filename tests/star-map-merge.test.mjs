@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import * as model from "../star-map.mjs";
-import { graphChanges, validateStarBackup } from "../star-map-store.mjs";
-import { makeStarMergeContext, planStarMerge, completeStarMerge } from "../star-map-merge.mjs";
-import { privateMergePlan } from "../private-word-merge.mjs";
+import * as model from "../src/star-map.mjs";
+import { graphChanges, validateStarBackup } from "../src/star-map-store.mjs";
+import { makeStarMergeContext, planStarMerge, completeStarMerge } from "../src/star-map-merge.mjs";
+import { privateMergePlan } from "../src/private-word-merge.mjs";
 const from = { source: "cet6", word: "vigorous" }, to = { source: "toefl", word: "energetic" };
 function root(graph = model.addStarLink(model.createStarMap(), from, to, "type:synonym", "one")) {
  return { format:"elp-star-map-backup",version:2,record:{format:"elp-star-map-state",version:1,graphId:"root",headRevisionId:"root",graph},history:[{id:"root",graphId:"root",parents:[],checkpoint:graph,details:{privateWordsAfter:[]}}]};

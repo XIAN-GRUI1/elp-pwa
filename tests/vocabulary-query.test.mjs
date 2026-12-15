@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { queryVocabulary } from "../vocabulary.mjs";
+import { queryVocabulary } from "../src/vocabulary.mjs";
 
 const data = { cet6: [{ word: "Energy", translations: [{ translation: "能量" }] }], private: [{ word: "energy", translations: [{ translation: "精力" }] }], sat: [] };
 const status = { cet6: "loaded", postgrad: "failed", toefl: "loading", sat: "loaded", entry: "pending", private: "loaded" };
